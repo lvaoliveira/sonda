@@ -2033,6 +2033,56 @@ mod tests {
         assert!(Set::of('a').is_subset_of(&Set::range(97, 99)));
     }
 
+    #[test]
+    fn python_escapes_by_name_number_and_class() {
+        for p in [
+            r"\N{LATIN SMALL LETTER A}b",
+            r"[\0\12\377]",
+            r"A\U00000041\x41",
+            r"[\n\t\r\f\v\a]",
+        ] {
+            ok(p);
+        }
+        for p in [r"\N", r"\N{unclosed", r"\x4", r"\u00"] {
+            assert!(bad(p), "{p}");
+        }
+    }
+
+    #[test]
+    fn ignoring_case_folds_both_cases_into_a_class() {
+        let flags = Flags {
+            ignore_case: true,
+            ..Flags::default()
+        };
+        let r = parse("[a-c]X", flags).unwrap();
+        let first = first_set(&r.root, &r.flags);
+        for c in ['a', 'C', 'b', 'B'] {
+            assert!(first.contains(c as u32), "{c}");
+        }
+        assert!(!first.contains('d' as u32));
+        let set = set_of(&parse("[^a]", flags).unwrap().root, &flags).unwrap();
+        assert!(!set.contains('a' as u32) && !set.contains('A' as u32));
+        assert!(set.contains('b' as u32));
+    }
+
+    #[test]
+    fn java_class_escapes() {
+        for p in [
+            r"[\Qa.b\E]",
+            r"[\N{GREEK SMALL LETTER ALPHA}x]",
+            r"[\0101\07]",
+            r"[\p{L}\P{Lu}]",
+            r"[\d\w-]",
+            r"[\x{1F600}é\cA]",
+        ] {
+            parse_java(p, Flags::default()).unwrap_or_else(|e| panic!("{p}: {}", e.message));
+        }
+        // A quote swallows the `]` that would close the class.
+        for p in [r"[\Qunclosed]", r"[\N]", r"[\N{unclosed]", r"\N{unclosed"] {
+            assert!(parse_java(p, Flags::default()).is_err(), "{p}");
+        }
+    }
+
     fn java_ok(p: &str) -> Regex {
         parse_java(p, Flags::default()).unwrap_or_else(|e| panic!("{p}: {}", e.message))
     }
