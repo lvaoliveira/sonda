@@ -135,6 +135,10 @@ the exit code is the check (`0` passed, `1` the gate failed, `2` an error).
 
 ### GitHub Actions
 
+The official action, [lvaoliveira/sonda-action](https://github.com/lvaoliveira/sonda-action),
+installs a release binary, scans, uploads the SARIF report to GitHub code
+scanning and fails the job when the gate fails:
+
 ```yaml
 name: sonda
 on:
@@ -143,38 +147,39 @@ on:
     branches: [main]
 permissions:
   contents: read
-  security-events: write   # for upload-sarif
+  security-events: write   # for the SARIF upload
 jobs:
-  scan:
+  sonda:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0   # sonda needs the base branch or the pushed range
-      - name: Install sonda
-        run: |
-          curl -fsSL https://github.com/lvaoliveira/sonda/releases/download/v0.4.0/install.sh | sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - run: sonda scan . --format sarif -o sonda.sarif
-      - uses: github/codeql-action/upload-sarif@v4
-        if: always()
+      - uses: lvaoliveira/sonda-action@v1
         with:
-          sarif_file: sonda.sarif
+          version: 0.4.0
 ```
 
-- It downloads a pinned release binary; nothing is compiled.
+- It downloads the pinned release binary, checked against the release's
+  checksums and build attestation; nothing is compiled.
 - New code is detected by itself: a pull request's changes against its base
-  branch, or a push's commits. The job fails when the gate does.
+  branch, or a push's commits. The job fails when the gate does; the job
+  summary has the gate's conditions and the new issues.
 - The findings show up in the repository's Security tab and on the pull
   request through GitHub code scanning. That needs code scanning available
-  on the repository (public repositories, or GitHub Advanced Security).
-- Load `sonda.toml` from a trusted place (`--config`), so a pull request
-  can't weaken its own gate.
+  on the repository (public repositories, or GitHub Advanced Security);
+  without it, set `upload-sarif: false`.
+- Pull requests from forks are scanned and gated too; their read-only
+  token can't upload SARIF, so that step is skipped for them.
+- Load `sonda.toml` from a trusted place (the `config` input), so a pull
+  request can't weaken its own gate.
 
-To verify the binary's attestation in CI, decorate pull requests from a
-server, or handle forks and Dependabot, see [installing in GitHub
-Actions](docs/install.md#in-github-actions) and [pull
-requests](docs/server.md#pull-requests).
+The action's [README](https://github.com/lvaoliveira/sonda-action#readme)
+has every input and output, a pull request workflow, monorepos, version
+pinning and troubleshooting. To install the binary by hand instead, decorate
+pull requests from a server, or handle forks and Dependabot through a
+server, see [installing in GitHub Actions](docs/install.md#in-github-actions)
+and [pull requests](docs/server.md#pull-requests).
 
 ## Optional server
 

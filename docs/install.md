@@ -216,7 +216,11 @@ output unless you pass `-o`.
 
 ### In GitHub Actions
 
-Download the release binary rather than building it on each run:
+The official action, [lvaoliveira/sonda-action](https://github.com/lvaoliveira/sonda-action),
+does all of the below and more (the SARIF upload to code scanning, a job
+summary, outputs) in one step; the [README](../README.md#github-actions)
+shows it. To install the binary by hand, download the release rather than
+building it on each run:
 
 ```yaml
 - uses: actions/checkout@v4
