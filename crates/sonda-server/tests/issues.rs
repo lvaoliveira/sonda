@@ -137,6 +137,22 @@ async fn the_list_filters_paginates_and_counts_facets() {
     let (_, second_js) = get(&app, "/api/issues?language=javascript&limit=1&offset=1").await;
     assert_eq!(rules(&second_js), ["js/no-var"]);
 
+    // Rules too, with their names, so the page can say what each one is.
+    assert_eq!(
+        all["facets"]["rule"],
+        json!({ "js/no-eval": 1, "js/no-var": 1, "py/no-eval": 1 })
+    );
+    for id in ["js/no-eval", "js/no-var", "py/no-eval"] {
+        let name = sonda_core::rules::find(id).unwrap().name;
+        assert_eq!(all["ruleNames"][id], name, "{id}");
+    }
+    let (_, no_var) = get(&app, "/api/issues?rule=js/no-var").await;
+    assert_eq!(rules(&no_var), ["js/no-var"]);
+    assert_eq!(no_var["facets"]["rule"], all["facets"]["rule"]);
+    assert_eq!(no_var["facets"]["language"], json!({ "javascript": 1 }));
+    let (_, evals) = get(&app, "/api/issues?rule=js/no-eval,py/no-eval").await;
+    assert_eq!(rules(&evals), ["py/no-eval", "js/no-eval"]);
+
     // Fixed issues are a status like any other.
     let fixed_eval = [
         ("src/a.js", "var x = 1;\n"),
@@ -165,6 +181,7 @@ async fn the_list_filters_paginates_and_counts_facets() {
         "offset=-1",
         "colour=red",
         "language=Python",
+        "rule=js/no-such-rule",
     ] {
         let (status, _) = get(&app, &format!("/api/issues?{bad}")).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
@@ -514,6 +531,16 @@ async fn issues_come_as_a_prompt_for_an_ai_assistant() {
     assert!(
         one.starts_with("# Fix 1 sonda issue in payments\n"),
         "{one}"
+    );
+    let (_, one_rule) = common::get(
+        app.clone(),
+        "/api/issues/prompt?project=payments&rule=js/no-var",
+    )
+    .await;
+    assert!(
+        one_rule.starts_with("# Fix 1 sonda issue in payments\n")
+            && one_rule.contains("`js/no-var`"),
+        "{one_rule}"
     );
     let (_, few) = common::get(app.clone(), "/api/issues/prompt?project=payments&limit=1").await;
     assert!(

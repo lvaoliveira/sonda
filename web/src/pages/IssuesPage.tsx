@@ -509,10 +509,26 @@ function Pager({ page, last, onOffset }: Readonly<{ page: IssuePage; last: numbe
   )
 }
 
-const FACET_OPTIONS: Record<Exclude<FacetKey, 'component' | 'language'>, { value: string; label: string }[]> = {
+const FACET_OPTIONS: Record<Exclude<FacetKey, 'component' | 'language' | 'rule'>, { value: string; label: string }[]> = {
   severity: SEVERITY_ORDER.map((s) => ({ value: s, label: SEVERITY[s].label })),
   category: (['vulnerability', 'bug', 'code_smell'] as const).map((c) => ({ value: c, label: CATEGORY_LABEL[c] })),
   status: (['open', 'confirmed', 'accepted', 'false_positive', 'fixed'] as const).map((s) => ({ value: s, label: STATUS_LABEL[s] })),
+}
+
+/** Rules shown before "Show all": a project can have issues from hundreds. */
+const RULES_SHOWN = 8
+
+type FacetOption = { value: string; label: string; mono?: boolean; title?: string }
+
+/** The rules with issues, most issues first, by name; a selected one stays listed even at zero. */
+function ruleOptions(page: IssuePage, selected: string[]): FacetOption[] {
+  const counts = page.facets.rule ?? {}
+  return [...new Set([...Object.keys(counts), ...selected])]
+    .map((id) => {
+      const name = page.ruleNames?.[id]
+      return name ? { value: id, label: name, title: id } : { value: id, label: id, mono: true }
+    })
+    .sort((a, b) => (counts[b.value] ?? 0) - (counts[a.value] ?? 0) || a.label.localeCompare(b.label))
 }
 
 function Facets({
@@ -537,9 +553,11 @@ function Facets({
   const languages = [...new Set([...Object.keys(page.facets.language), ...filter.language])]
     .map((l) => ({ value: l, label: languageLabel(l) }))
     .sort((a, b) => a.label.localeCompare(b.label))
-  const groups: { label: string; key: FacetKey; options: { value: string; label: string; mono?: boolean }[] }[] = [
+  const [allRules, setAllRules] = useState(false)
+  const groups: { label: string; key: FacetKey; options: FacetOption[]; shown?: number }[] = [
     { label: 'Severity', key: 'severity', options: FACET_OPTIONS.severity },
     { label: 'Category', key: 'category', options: FACET_OPTIONS.category },
+    { label: 'Rule', key: 'rule', options: ruleOptions(page, filter.rule), shown: allRules ? undefined : RULES_SHOWN },
     { label: 'Status', key: 'status', options: FACET_OPTIONS.status },
     { label: 'Language', key: 'language', options: languages },
     { label: 'Component', key: 'component', options: components.map((c) => ({ value: c, label: c === '.' ? '(root)' : c, mono: true })) },
@@ -583,17 +601,22 @@ function Facets({
         <fieldset key={g.key} className="m-0 flex flex-col gap-px border-0 p-0">
           <legend className="pb-2 micro-label">{g.label}</legend>
           {g.options.length === 0 && <span className="px-1.5 text-[12.5px] text-fg-faint">None</span>}
-          {g.options.map((o) => {
+          {visibleOptions(g.options, filter[g.key] as string[], g.shown).map((o) => {
             const on = (filter[g.key] as string[]).includes(o.value)
             return (
-              <label key={o.value} className="flex cursor-pointer items-center gap-[9px] rounded-md px-1.5 py-[5px] text-[13px] hover:bg-hover" style={{ background: on ? 'var(--sd-hover)' : undefined }}>
+              <label key={o.value} title={o.title} className="flex cursor-pointer items-center gap-[9px] rounded-md px-1.5 py-[5px] text-[13px] hover:bg-hover" style={{ background: on ? 'var(--sd-hover)' : undefined }}>
                 <input type="checkbox" checked={on} onChange={() => toggleIn(g.key, o.value)} className="m-0 accent-brand" />
                 {g.key === 'severity' && <SeverityGlyph severity={o.value as keyof typeof SEVERITY} className="w-2.5 text-[10px]" />}
                 <span className={`min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap ${o.mono ? 'font-mono text-[11px]' : ''}`}>{o.label}</span>
-                <Mono className="text-[10px] text-fg-faint">{page.facets[g.key][o.value] ?? 0}</Mono>
+                <Mono className="text-[10px] text-fg-faint">{page.facets[g.key]?.[o.value] ?? 0}</Mono>
               </label>
             )
           })}
+          {g.key === 'rule' && g.options.length > RULES_SHOWN && (
+            <button type="button" onClick={() => setAllRules(!allRules)} className="cursor-pointer self-start border-0 bg-transparent px-1.5 py-[5px] text-[12.5px] text-brand">
+              {allRules ? 'Show fewer' : `Show all ${g.options.length}`}
+            </button>
+          )}
         </fieldset>
       ))}
       <div className="flex flex-col gap-0.5 border-t border-line pt-3">
@@ -612,6 +635,12 @@ function Facets({
       </div>
     </aside>
   )
+}
+
+/** The first `shown` options, and any selected beyond them; all when `shown` is unset. */
+function visibleOptions(options: FacetOption[], selected: string[], shown?: number): FacetOption[] {
+  if (shown === undefined) return options
+  return options.filter((o, i) => i < shown || selected.includes(o.value))
 }
 
 /** On the all-projects page: each project, opening its own Issues tab with these filters. */
@@ -644,6 +673,7 @@ function ProjectFacet({ page, filter }: Readonly<{ page: IssuePage; filter: Issu
   const carried = {
     cat: filter.category.length === 1 ? filter.category[0] : undefined,
     sev: filter.severity.join(','),
+    rule: filter.rule.join(','),
     new: filter.isNew,
     me: filter.mine,
   }

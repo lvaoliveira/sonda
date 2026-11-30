@@ -13,7 +13,7 @@ lot, so don't expect the same depth everywhere.
 | TypeScript | `.ts` `.mts` `.cts` `.tsx`, and the `<script>` of `.vue` files | 462 (517 in `.tsx`) | **Broad**: 438 of SonarQube's 481 covered exactly, 41 partly |
 | C# | `.cs` | 453 | **Broad**: 429 of SonarQube's 446 covered exactly, 15 partly |
 | Python | `.py` `.pyi` | 410 | **Broad**: 384 of SonarQube's 397 covered exactly, 12 partly |
-| Rust | `.rs` | 87 | **Growing**: 38 of SonarQube's 85 covered exactly, 38 partly |
+| Rust | `.rs` | 87 (96 since) | **Growing**: 38 of SonarQube's 85 covered exactly, 38 partly; since 0.4.0, all 85: 40 exactly, 45 partly |
 | C and C++ | `.c` `.h`, `.cc` `.cpp` `.cxx` `.c++` `.hpp` `.hh` `.hxx` | 32 (C), 60 (C++) | **Focused**: a smaller rule set, not compared with SonarQube's |
 | Ruby | `.rb` `.rake` `.gemspec` `.ru` | 51 | **Focused**: new in 0.4.0, not yet compared with SonarQube's |
 | PHP | `.php` `.phtml` and older `.php3` to `.php7`, `.phps` | 47 | **Focused**: new in 0.4.0, not yet compared with SonarQube's |
@@ -79,8 +79,9 @@ still reports there.
 sonda covers SonarQube's core loop: analyze, measure, judge new code, and
 gate the build, with a server that keeps the history, tracks triage and
 decorates pull requests on GitHub. Its more than 2,000 rules cover most of
-SonarQube's rules for JavaScript, TypeScript, Python, Java and C#; Rust is
-earlier ([progress](sonar-parity/README.md)).
+SonarQube's rules for JavaScript, TypeScript, Python, Java and C#, and each
+of its Rust rules, about half of those only as far as a file shows the types
+they need ([progress](sonar-parity/README.md)).
 
 Taint analysis, above, is part of SonarQube's commercial editions: the free
 Community Build doesn't have it, and the rule counts above are against the

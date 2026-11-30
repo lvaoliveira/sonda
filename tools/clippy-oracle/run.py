@@ -82,6 +82,15 @@ LINTS = {
     'rs/while-immutable-condition': 'while_immutable_condition',
     'rs/unit-cmp': 'unit_cmp',
     'rs/unit-hash': 'unit_hash',
+    'rs/redundant-method-closure': 'redundant_closure_for_method_calls',
+    'rs/string-to-string': 'implicit_clone',
+    'rs/invalid-regex': 'invalid_regex',
+    'rs/branches-sharing-code': 'branches_sharing_code',
+    'rs/zero-sized-offset': 'zst_offset',
+    'rs/async-yields-async': 'async_yields_async',
+    'rs/wrong-transmute': 'wrong_transmute',
+    'rs/collection-transmute': 'unsound_collection_transmute',
+    'rs/slice-cast-different-sizes': 'cast_slice_different_sizes',
 }
 RULE_OF = {lint: rule for rule, lint in LINTS.items()}
 # A rule that follows a second lint.
@@ -106,10 +115,21 @@ def finding(line):
     """(rule, file, line) of the lint on one line of Cargo's JSON output, or None."""
     msg = message(line)
     code = ((msg or {}).get('code') or {}).get('code', '')
-    rule = RULE_OF.get(code[8:]) if code.startswith('clippy::') else None
+    rule = rule_of(code, msg)
     primary = next((sp for sp in msg['spans'] if sp['is_primary']), None) if rule else None
     primary = in_crate(primary) if primary else None
     return (rule, primary['file_name'], primary['line_start']) if primary else None
+
+
+def rule_of(code, msg):
+    """The sonda rule a Clippy lint code is, if any."""
+    if not code.startswith('clippy::'):
+        return None
+    # S1858's lint, string_to_string, is now part of implicit_clone, which
+    # also reports `to_owned`, `to_vec` and others: the rule is `to_string`'s.
+    if code == 'clippy::implicit_clone' and '`to_string`' not in msg['message']:
+        return None
+    return RULE_OF.get(code[8:])
 
 
 def in_crate(span):

@@ -321,6 +321,7 @@ each project's main branch. Every filter is optional:
 | `severity`, `category`, `status`, `component` | Comma-separated values; `status` is `open`, `confirmed`, `accepted`, `false_positive` or `fixed` |
 | `file` | Any part of the path |
 | `language` | Comma-separated: `javascript`, `typescript`, `tsx`, `python`, `java`, `c`, `cpp`, `csharp`, `rust`, `go`, `php`, `ruby`, or one only a newer `sonda` reads |
+| `rule` | Comma-separated rule ids, such as `common/cognitive-complexity` (`sonda rules` lists them) |
 | `assignee`, `new=true` | Assigned to someone; on new code only |
 | `ids` | Comma-separated issue ids: these only |
 | `offset`, `limit` | Paging; `limit` is 1-200, default 50 |
@@ -329,8 +330,9 @@ An unknown value or parameter is a `400`, so a typo never looks like "no
 issues"; a language is only checked for its form (lowercase letters,
 digits, `-` and `_`), since an upload can bring one the server doesn't
 read. The answer holds `total`, the page of `items`, and `facets`: for
-project, severity, category, status, component and language, the count
-per value. Each facet ignores its own selection, so choosing *critical*
+project, severity, category, status, component, language and rule, the
+count per value, with `ruleNames` giving the name of each rule in the rule
+facet. Each facet ignores its own selection, so choosing *critical*
 still shows how many *major* issues there are. A component is a path's
 top-level directory, or `.` for files at the root. A language is the
 file's, as the latest analysis that saw the issue read it; an issue in a

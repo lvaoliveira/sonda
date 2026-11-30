@@ -32,6 +32,10 @@ results**.
 
 ### Added
 
+- `java/xss` (ADR-0027): a request's value reaching what a servlet writes to its response, a
+  `ResponseEntity`'s text body, or the text a `@ResponseBody` method or `@RestController`
+  builds and returns, within a file and across files. A response typed as JSON or text and
+  `HtmlUtils.htmlEscape`/`Encode.forHtml` aren't sinks.
 - `cs/xss` (ADR-0027): a request's value reaching `Content(x, "text/html")`,
   `Results.Content`/`Results.Text` with an HTML type, or `Response.WriteAsync(x)`, within a
   file and across files. `Content(x)` (text), JSON and views aren't sinks.

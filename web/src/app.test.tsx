@@ -57,6 +57,24 @@ describe('Issues', () => {
     for (const row of within(screen.getByRole('list', { name: 'Issues' })).getAllByRole('listitem')) expect(row).toHaveTextContent('.rs')
   })
 
+  it('filters by rule, by name, the rules with most issues first', async () => {
+    const user = userEvent.setup()
+    renderAt('/issues')
+    const filters = await screen.findByRole('complementary', { name: 'Filters' })
+    const rules = within(filters).getByRole('group', { name: 'Rule' })
+    // A project can have issues from hundreds of rules: the first few, then all.
+    expect(within(rules).getAllByRole('checkbox')).toHaveLength(8)
+    await user.click(within(rules).getByRole('button', { name: 'Show all 11' }))
+    expect(within(rules).getAllByRole('checkbox')).toHaveLength(11)
+    const unchecked = within(rules).getByRole('checkbox', { name: /Error returned by json.Encoder.Encode is ignored/ })
+    expect(unchecked.closest('label')).toHaveAttribute('title', 'go/unchecked-error')
+    await user.click(unchecked)
+    await waitFor(() => expect(within(screen.getByRole('list', { name: 'Issues' })).getAllByRole('listitem')).toHaveLength(1))
+    await user.click(within(rules).getByRole('button', { name: 'Show fewer' }))
+    // A selected rule stays listed.
+    expect(within(rules).getByRole('checkbox', { name: /Error returned by/ })).toBeChecked()
+  })
+
   it('copies an issue, or the list, as a prompt for an AI assistant', async () => {
     const user = userEvent.setup()
     renderAt('/issues')
@@ -429,7 +447,7 @@ describe('Projects', () => {
     await user.click(within(within(measures).getByText('Bugs').parentElement!).getByRole('link'))
     expect(await screen.findByText(/payments-platform on main/)).toBeInTheDocument()
     const rows = within(screen.getByRole('list', { name: 'Issues' })).getAllByRole('listitem')
-    const bugs = (await createMockApi(0).issues({ project: 'payments-platform', branch: 'main', severity: [], category: ['bug'], status: ['open', 'confirmed'], component: [], language: [], file: '', isNew: false, offset: 0, limit: 50 })).total
+    const bugs = (await createMockApi(0).issues({ project: 'payments-platform', branch: 'main', severity: [], category: ['bug'], status: ['open', 'confirmed'], component: [], language: [], rule: [], file: '', isNew: false, offset: 0, limit: 50 })).total
     expect(rows).toHaveLength(Math.min(bugs, 50))
     expect(screen.getByRole('checkbox', { name: /Bug/ })).toBeChecked()
     // Clearing the drill-down keeps to the project.

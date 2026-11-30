@@ -99,6 +99,7 @@ mod rs_correctness;
 mod rs_correctness2;
 mod rs_extra;
 mod rs_more;
+mod rs_rest;
 mod rs_security;
 mod ruby;
 mod ruby_injection;
@@ -350,6 +351,7 @@ static MODULES: &[(&[Rule], &[&str])] = &[
     (rs_extra::RULES, rs_extra::OFF_BY_DEFAULT),
     (rs_correctness::RULES, rs_correctness::OFF_BY_DEFAULT),
     (rs_correctness2::RULES, rs_correctness2::OFF_BY_DEFAULT),
+    (rs_rest::RULES, rs_rest::OFF_BY_DEFAULT),
     (rs_security::RULES, rs_security::OFF_BY_DEFAULT),
     (cpp_security::RULES, cpp_security::OFF_BY_DEFAULT),
     (go::RULES, &[]),
