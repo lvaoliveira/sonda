@@ -165,6 +165,7 @@ pub(crate) static STANDARDS: &[(&str, &[u16], &[Owasp])] = &[
     ("java/code-injection", &[94, 95], &[A03]),
     ("java/xpath-injection", &[643], &[A03]),
     ("java/ldap-injection", &[90], &[A03]),
+    ("java/xss", &[79], &[A03]),
     ("py/static-iv", &[327, 780], &[A02]),
     ("py/static-salt", &[759, 760], &[A02]),
     ("py/ldap-anonymous-bind", &[521], &[A07]),
