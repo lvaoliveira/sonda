@@ -412,6 +412,25 @@ pub(super) static RULES: &[Rule] = &[
         }),
     },
     Rule {
+        id: "cs/xss",
+        name: "Responses should not include a request's values unescaped",
+        description: "A value from the request that a response sends as a page runs as script in the reader's browser: it can read the page, the cookies it can see and act as the user. `Content(x, \"text/html\")` and `Response.WriteAsync(x)` send text as HTML. Encode the value with `HtmlEncoder.Default.Encode` or `WebUtility.HtmlEncode`, send JSON, or render it with a view that encodes. The issue shows the path the value took (ADR-0027).",
+        message: "Encode this value for HTML before sending it.",
+        category: Vulnerability,
+        severity: Blocker,
+        effort_minutes: 20,
+        sonar: &[],
+        check: Check::Taint {
+            langs: CSHARP,
+            find: xss,
+        },
+        example: Some(Example {
+            lang: Lang::CSharp,
+            bad: "using Microsoft.AspNetCore.Mvc; public class Hello : ControllerBase { public IActionResult Get(string name) => Content(\"<h1>Hello \" + name + \"</h1>\", \"text/html\"); }",
+            good: "using Microsoft.AspNetCore.Mvc; using System.Net; public class Hello : ControllerBase { public IActionResult Get(string name) => Content(\"<h1>Hello \" + WebUtility.HtmlEncode(name) + \"</h1>\", \"text/html\"); }",
+        }),
+    },
+    Rule {
         id: "cs/cookie-not-secure",
         name: "Cookies should be sent over HTTPS only",
         description: "A cookie without `Secure` is also sent over plain HTTP, where anyone on the network can \
@@ -1204,6 +1223,7 @@ taint_rule_fn!(open_redirect, Redirect);
 taint_rule_fn!(ssrf, Ssrf);
 taint_rule_fn!(xpath_injection, XPath);
 taint_rule_fn!(ldap_injection, Ldap);
+taint_rule_fn!(xss, Html);
 
 taint_rule_fn!(sql_injection, Sql);
 

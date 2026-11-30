@@ -325,6 +325,7 @@ pub(crate) static STANDARDS: &[(&str, &[u16], &[Owasp])] = &[
     ("cs/ssrf", &[918], &[A10]),
     ("cs/xpath-injection", &[643], &[A03]),
     ("cs/ldap-injection", &[90], &[A03]),
+    ("cs/xss", &[79], &[A03]),
     ("cs/cookie-not-secure", &[311, 315, 614], &[A04, A05]),
     ("cs/cookie-not-httponly", &[1004], &[A05]),
     ("cs/custom-crypto", &[327], &[A02]),
