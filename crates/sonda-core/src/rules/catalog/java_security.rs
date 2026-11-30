@@ -845,6 +845,29 @@ pub(super) static RULES: &[Rule] = &[
             ),
         }),
     },
+    Rule {
+        id: "java/xss",
+        name: "Responses should not include a request's values unescaped",
+        description: "A value from the request that a response sends as a page runs as script in the reader's browser: it can read the page, the cookies it can see and act as the user. What a servlet writes to its response, and the text a `@ResponseBody` method returns, is HTML unless it is typed otherwise. Escape the value with `HtmlUtils.htmlEscape` or OWASP's `Encode.forHtml`, send JSON, or render it with a template engine that escapes. The issue shows the path the value took (ADR-0027).",
+        message: "Escape this value for HTML before sending it.",
+        category: Vulnerability,
+        severity: Blocker,
+        effort_minutes: 20,
+        sonar: &[],
+        check: Check::Taint {
+            langs: JAVA,
+            find: xss,
+        },
+        example: Some(Example {
+            lang: Lang::Java,
+            bad: servlet!(
+                "    response.getWriter().println(\"<h1>Hello \" + request.getParameter(\"name\") + \"</h1>\");\n"
+            ),
+            good: servlet!(
+                "    response.getWriter().println(\"<h1>Hello \" + HtmlUtils.htmlEscape(request.getParameter(\"name\")) + \"</h1>\");\n"
+            ),
+        }),
+    },
 ];
 
 // ---------------------------------------------------- filters
@@ -1478,3 +1501,4 @@ taint_rule_fn!(java_taint, ssrf, Ssrf);
 taint_rule_fn!(java_taint, code_injection, Code);
 taint_rule_fn!(java_taint, xpath_injection, XPath);
 taint_rule_fn!(java_taint, ldap_injection, Ldap);
+taint_rule_fn!(java_taint, xss, Html);

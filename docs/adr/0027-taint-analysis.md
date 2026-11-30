@@ -99,6 +99,56 @@
   package imported under a name its path doesn't give isn't resolved.
   The command line, standard input and the environment are the program's
   own, not a request's.
+  Ruby built (T2 to T4, on its binder, ADR-0033): `ruby/sql-injection`,
+  `ruby/command-injection`, `ruby/path-injection`, `ruby/open-redirect`,
+  `ruby/ssrf`, `ruby/code-injection` and `ruby/xss`, from `params`, `cookies`
+  and `request`, through the methods of the file and, by their class and its
+  parents, across files. Cross-site scripting is built for PHP, Ruby, C#,
+  Java, Python and JavaScript and TypeScript: `java/xss` follows a request's
+  value into what a servlet writes (`response.getWriter().println`, a
+  `PrintWriter` or `ServletOutputStream` made from the response, `printf`'s
+  arguments, also as an array), a `ResponseEntity`'s text body, and the text a
+  `@ResponseBody` method or a `@RestController` returns when it builds it
+  (`"<p>" + name`; a bare name or an object, which is JSON, isn't judged),
+  unless the response is typed other than HTML (`setContentType`,
+  `contentType(..)`, `produces`); `HtmlUtils.htmlEscape`, `Encode.forHtml`,
+  `StringEscapeUtils` and a `replace` that writes an entity clear it. On the
+  OWASP Benchmark's 455 XSS cases it finds 82% of the 246 real ones and flags
+  41% of the 209 safe ones, whose safety is a constant condition or a list
+  index, which this model doesn't see (the Java SQL rule: 83% and 66%); on
+  WebGoat, Tomcat, Spring Framework, Jenkins and Keycloak it reports two
+  findings, both Keycloak's test servlet printing a SAML response. `cs/xss` follows a request's value
+  into `Content(x, "text/html")` (a `Content(x)` is text), `Results.Content`
+  and `Results.Text` with an HTML type, and `Response.WriteAsync(x)` in a
+  method that sets no other content type; `WebUtility.HtmlEncode`,
+  `HtmlEncoder.Encode`, `Uri.EscapeDataString` and a `Replace` that writes an
+  entity clear it. `Html.Raw` and `HtmlString` aren't sinks, as `mark_safe`
+  isn't. A middleware's `app.Run(context => ...)` isn't a handler, so its
+  `context.Request` values aren't followed: ASP.NET Core's own samples have
+  two such reflections it misses. On nopCommerce, Jellyfin, Bitwarden's
+  server, eShop, Umbraco, Orchard Core, BTCPay Server and ASP.NET Core it
+  reports nothing, the one `Content(.., "text/html")` outside a sample
+  (nopCommerce's punch-out) taking its text from a document it parsed. `py/xss` follows a request's value
+  into a Flask view's returned string (built here: concatenated, formatted or
+  interpolated; a bare name or a dict, which is JSON, isn't judged) and
+  Django's `HttpResponse` and FastAPI's and Starlette's `HTMLResponse`, and
+  Flask's `Response` and `make_response`, unless the response is typed other
+  than HTML (`content_type`, `mimetype`); `html.escape` and `urllib.parse.quote`
+  clear it. `mark_safe` and `Markup` aren't sinks: they mark a value for a
+  template, which decides whether it's sent, and on Django they reported its
+  admin-controlled flatpages. On Django, Flask, Saleor, Airflow, Indico, PyGoat
+  and Vulnerable-Flask-App it reports one finding, a JSON body sent as
+  `text/html` by Flask's default. `js/xss` follows a request's value into what an
+  Express, Fastify or Koa response sends (`res.send`, `write` and `end`, also
+  after `res.status(..)` and the other methods that return the response). It
+  leaves out a response given a type other than HTML anywhere in its function
+  (`res.type('json')`, `Content-Type: text/plain`), `res.json` and `res.render`
+  (the engine escapes), and a value that went through `encodeURI*` or a
+  `replace` that writes an entity. On Express's examples, Ghost, Strapi,
+  NodeBB, parse-server, n8n, Juice Shop and NodeGoat it reports one finding, a
+  reflected value in Express's own `vhost` example; the sinks that need a
+  browser's source (`innerHTML`, `document.write`) have none to follow. For the
+  other languages it still waits for a model of their templating engines.
 - Date: 2026-11-07
 
 ## Context

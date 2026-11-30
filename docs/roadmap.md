@@ -9,6 +9,23 @@ below comes after it: 1.0 is a promise that upgrades don't break anyone,
 not a feature list, and each of these can land in a 1.x release without
 breaking that promise.
 
+## At a glance
+
+- [x] Server: store analyses, track trends, web dashboard, users and roles
+- [x] Pull request decoration on GitHub ([ADR-0021](adr/0021-pull-request-decoration.md))
+- [x] Dependencies: SBOMs and known vulnerabilities ([ADR-0009](adr/0009-dependencies-and-advisories.md))
+- [x] JaCoCo and Cobertura coverage import
+- [x] Caching, to skip re-analyzing unchanged files (`sonda scan --cache`, [ADR-0030](adr/0030-scan-cache.md))
+- [x] Baseline file to accept existing issues without suppressing them line by line ([ADR-0029](adr/0029-baseline-file.md))
+- [ ] An equivalent for every SonarQube rule key in the supported languages ([ADR-0007](adr/0007-sonarqube-rule-parity.md); progress in [sonar-parity/](sonar-parity/README.md))
+- [ ] Taint analysis for injection-style vulnerabilities: built for C#, JavaScript/TypeScript, Python, Java, Rust, C/C++, Go, PHP and Ruby (across files for all but C#) ([ADR-0027](adr/0027-taint-analysis.md))
+- [ ] Reachability: rank findings by whether a public entry point reaches them ([below](#security-cweowasp-mapping-hotspots-reachability))
+- [ ] Pull request decoration on GitLab and Bitbucket ([below](#pull-request-decoration-github-gitlab-and-bitbucket))
+- [ ] Single sign-on (OpenID Connect): designed, deferred ([below](#single-sign-on-openid-connect))
+- [ ] AI auto-fix: the server opens a pull request with a fix, which a person reviews; Copy as prompt covers fixing with an assistant today ([below](#ai-auto-fix-issues-bugs-and-coverage-gaps-as-pull-requests))
+- [ ] More lockfile formats: Go, Gradle, Bun's binary `bun.lockb` ([below](#dependencies-sbom-and-known-vulnerabilities))
+- [ ] More languages: Go, PHP and Ruby are built; Kotlin ([below](#scanner-additions))
+
 ## Before or after 1.0
 
 | Item | 1.0 | Why |

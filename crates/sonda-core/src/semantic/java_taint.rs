@@ -417,6 +417,36 @@ const REDIRECT_SINKS: &[Sink] = &[
 
 const REDIRECT_NEW: &[&str] = &["RedirectView"];
 
+/// What a servlet writes to its response is a page, unless it was typed
+/// otherwise; so is the body of a Spring `ResponseEntity` built from text.
+const HTML_SINKS: &[Sink] = &[
+    (
+        &[
+            "getWriter",
+            "getOutputStream",
+            "PrintWriter",
+            "ServletOutputStream",
+            "Writer",
+        ],
+        &["println", "print", "write", "append"],
+        Args::First,
+    ),
+    (
+        &["getWriter", "PrintWriter"],
+        &["printf", "format"],
+        Args::All,
+    ),
+    (
+        &["ResponseEntity", "BodyBuilder", "ok", "status"],
+        &["ok", "body"],
+        Args::First,
+    ),
+];
+
+/// The receivers of `HTML_SINKS` that are variables: a `PrintWriter` is the
+/// response's only when it was made from it, not over a file.
+const HTML_WRITERS: &[&str] = &["PrintWriter", "ServletOutputStream", "Writer"];
+
 const SSRF_SINKS: &[Sink] = &[
     (
         &["HttpRequest", "Builder", "newBuilder"],
@@ -504,6 +534,22 @@ const CODE_SINKS: &[Sink] = &[
     (&["MVEL"], &["eval", "compileExpression"], Args::First),
 ];
 
+/// The methods that are sinks of a kind.
+fn sink_table(kind: SinkKind) -> Option<&'static [Sink]> {
+    Some(match kind {
+        SinkKind::Sql => SQL_SINKS,
+        SinkKind::Command => COMMAND_SINKS,
+        SinkKind::Path => PATH_SINKS,
+        SinkKind::Redirect => REDIRECT_SINKS,
+        SinkKind::Ssrf => SSRF_SINKS,
+        SinkKind::XPath => XPATH_SINKS,
+        SinkKind::Ldap => LDAP_SINKS,
+        SinkKind::Code => CODE_SINKS,
+        SinkKind::Html => HTML_SINKS,
+        SinkKind::Format => return None,
+    })
+}
+
 /// What the file must contain for the kind's sinks to be in it.
 fn might_have_sinks(src: &[u8], kind: SinkKind) -> bool {
     // Names are case-insensitive here: a field called `jdbcTemplate`, a
@@ -558,7 +604,14 @@ fn might_have_sinks(src: &[u8], kind: SinkKind) -> bool {
         ],
         SinkKind::XPath => &[b"XPath", b"selectNodes", b"selectSingleNode"],
         SinkKind::Ldap => &[b"DirContext", b"LdapTemplate", b"LdapContext"],
-        SinkKind::Format | SinkKind::Html => &[],
+        SinkKind::Html => &[
+            b"getWriter",
+            b"getOutputStream",
+            b"ResponseBody",
+            b"RestController",
+            b"ResponseEntity",
+        ],
+        SinkKind::Format => &[],
         SinkKind::Code => &[
             b"ScriptEngine",
             b"GroovyShell",
@@ -778,8 +831,10 @@ impl<'a, 't> Cx<'a, 't> {
         let field = |name: &str| n.child_by_field_name(name);
         match n.kind() {
             "variable_declarator" => {
+                // An array of values isn't followed, except for HTML, whose
+                // `printf(format, args)` takes its values as one.
                 if let (Some(name), Some(value)) = (field("name"), field("value"))
-                    && value.kind() != "array_initializer"
+                    && (value.kind() != "array_initializer" || self.kind == SinkKind::Html)
                 {
                     self.write(name, value, How::Assigned);
                 }
@@ -1096,6 +1151,17 @@ impl<'a, 't> Cx<'a, 't> {
                 }]
             });
         };
+        if self.kind == SinkKind::Html
+            && matches!(name, "replace" | "replaceAll" | "replaceFirst")
+            && arguments(call).iter().skip(1).any(|a| {
+                let with = self.text(*a);
+                ["&lt;", "&gt;", "&amp;", "&quot;", "&#"]
+                    .iter()
+                    .any(|e| with.contains(e))
+            })
+        {
+            return None;
+        }
         let getter = name.starts_with("get") && name != "getClass";
         (PROPAGATING_METHODS.contains(&name) || getter).then_some(receiver)
     }
@@ -1546,6 +1612,9 @@ impl<'a, 't> Cx<'a, 't> {
             }
         }
         out.extend(self.reached_through_methods(state));
+        if self.kind == SinkKind::Html {
+            self.returned_text(state, &mut out);
+        }
         if self.kind == SinkKind::Redirect {
             for &r in &self.returns {
                 let Some(value) = r.named_child(0) else {
@@ -1566,6 +1635,142 @@ impl<'a, 't> Cx<'a, 't> {
             }
         }
         out
+    }
+
+    /// A `@ResponseBody` method's returned text is the response, sent as
+    /// whatever the client accepts, HTML for a browser: one built here from a
+    /// request's value (`return "Hi " + name`). A bare name or an object is
+    /// not judged: an object is JSON.
+    fn returned_text(&self, state: &HashMap<DeclId, Path<'t>>, out: &mut Vec<Finding<'t>>) {
+        for &r in &self.returns {
+            let Some(value) = r.named_child(0) else {
+                continue;
+            };
+            if !self.is_built_text(value) || !self.responds_with_text(r) {
+                continue;
+            }
+            if let Some(mut path) = self.taint(value, state, 0).filter(|p| !from_call(p)) {
+                path.push(Step {
+                    node: value,
+                    message: "returned as the response".to_string(),
+                });
+                out.push(Finding {
+                    sink: value,
+                    steps: cap(path),
+                });
+            }
+        }
+    }
+
+    /// Text built in place: a concatenation, `String.format`, `.formatted`.
+    fn is_built_text(&self, n: Node<'t>) -> bool {
+        let n = unwrap(n);
+        match n.kind() {
+            "binary_expression" | "string_literal" => true,
+            "method_invocation" => {
+                let name = n.child_by_field_name("name").map_or("", |x| self.text(x));
+                matches!(name, "format" | "formatted" | "concat" | "join")
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether a `return` is in a method that sends its String as the
+    /// response body: `@ResponseBody`, or in a `@RestController`, and not
+    /// `produces` something other than HTML.
+    fn responds_with_text(&self, ret: Node<'t>) -> bool {
+        let mut method = ret;
+        while method.kind() != "method_declaration" {
+            let Some(p) = method.parent() else {
+                return false;
+            };
+            if p.kind() == "lambda_expression" {
+                return false;
+            }
+            method = p;
+        }
+        if method
+            .child_by_field_name("type")
+            .is_none_or(|t| self.text(t) != "String")
+        {
+            return false;
+        }
+        let own = self.annotations(method);
+        if own.contains("produces") && !own.to_ascii_lowercase().contains("html") {
+            return false;
+        }
+        let mut class = method.parent();
+        while let Some(c) = class
+            && c.kind() != "class_declaration"
+        {
+            class = c.parent();
+        }
+        own.contains("@ResponseBody")
+            || class.is_some_and(|c| {
+                let a = self.annotations(c);
+                a.contains("@RestController") || a.contains("@ResponseBody")
+            })
+    }
+
+    /// The text of a declaration's annotations.
+    fn annotations(&self, decl: Node<'t>) -> String {
+        let mut cursor = decl.walk();
+        decl.children(&mut cursor)
+            .filter(|c| c.kind() == "modifiers")
+            .map(|c| self.text(c).to_string())
+            .collect()
+    }
+
+    /// Whether a response write sends HTML: not through a `PrintWriter` over
+    /// a file, and not after the response was given another content type.
+    fn sends_html(&self, call: Node<'t>, name: &str, args: &[Node<'t>]) -> bool {
+        let receiver = call.child_by_field_name("object").map(unwrap);
+        if let Some(r) = receiver
+            && r.kind() == "identifier"
+            && let Some(d) = self.decl_of(r)
+            && self.m.decls[d]
+                .ty
+                .is_some_and(|t| HTML_WRITERS.contains(&type_name(t, self.src).as_str()))
+        {
+            let made = self.m.decls[d]
+                .declarator
+                .and_then(|x| x.child_by_field_name("value"))
+                .map_or("", |v| self.text(v));
+            if !made.contains("getWriter(") && !made.contains("getOutputStream(") {
+                return false;
+            }
+        }
+        if matches!(name, "ok" | "body") && !args.first().is_some_and(|a| self.is_text_value(*a)) {
+            return false;
+        }
+        // The function it's in: `setContentType("application/json")`, or a
+        // `ResponseEntity` chain's `contentType(..)`.
+        let mut scope = call;
+        while let Some(p) = scope.parent() {
+            scope = p;
+            if scope.kind() == "method_declaration" {
+                break;
+            }
+        }
+        let text = self.text(scope).to_ascii_lowercase();
+        !(text.contains("setcontenttype")
+            || text.contains("contenttype(")
+            || text.contains("content-type")
+            || text.contains("produces"))
+            || text.contains("html")
+    }
+
+    /// A value that is text: built here, or a name declared a `String`.
+    fn is_text_value(&self, n: Node<'t>) -> bool {
+        let n = unwrap(n);
+        if self.is_built_text(n) {
+            return true;
+        }
+        n.kind() == "identifier"
+            && self
+                .decl_of(n)
+                .and_then(|d| self.m.decls[d].ty)
+                .is_some_and(|t| self.text(t) == "String")
     }
 
     /// A Spring view name that starts `redirect:`.
@@ -1602,17 +1807,7 @@ impl<'a, 't> Cx<'a, 't> {
             return Some((format!("new {ty}"), args));
         }
         let name = self.text(call.child_by_field_name("name")?);
-        let table: &[Sink] = match self.kind {
-            SinkKind::Sql => SQL_SINKS,
-            SinkKind::Command => COMMAND_SINKS,
-            SinkKind::Path => PATH_SINKS,
-            SinkKind::Redirect => REDIRECT_SINKS,
-            SinkKind::Ssrf => SSRF_SINKS,
-            SinkKind::XPath => XPATH_SINKS,
-            SinkKind::Ldap => LDAP_SINKS,
-            SinkKind::Code => CODE_SINKS,
-            SinkKind::Format | SinkKind::Html => return None,
-        };
+        let table = sink_table(self.kind)?;
         if self.kind == SinkKind::Redirect
             && matches!(name, "setHeader" | "addHeader" | "header")
             && args
@@ -1621,25 +1816,31 @@ impl<'a, 't> Cx<'a, 't> {
         {
             return Some((name.to_string(), args.into_iter().skip(1).collect()));
         }
-        let receiver = self.receiver_key(call.child_by_field_name("object"));
-        for (receivers, methods, which) in table {
-            if !methods.contains(&name) {
-                continue;
-            }
-            if !receiver
-                .as_ref()
-                .is_some_and(|r| receivers.contains(&r.as_str()))
-            {
-                continue;
-            }
-            let taken = match which {
-                Args::First => args.into_iter().take(1).collect(),
-                Args::FirstTwo => args.into_iter().take(2).collect(),
-                Args::All => args,
-            };
-            return Some((name.to_string(), taken));
+        self.table_match(call, name, args, table)
+    }
+
+    /// The row of a sink table a call matches, by its method and its
+    /// receiver, and the arguments that row takes.
+    fn table_match(
+        &self,
+        call: Node<'t>,
+        name: &str,
+        args: Vec<Node<'t>>,
+        table: &[Sink],
+    ) -> Option<(String, Vec<Node<'t>>)> {
+        let receiver = self.receiver_key(call.child_by_field_name("object"))?;
+        let (_, _, which) = table.iter().find(|(receivers, methods, _)| {
+            methods.contains(&name) && receivers.contains(&receiver.as_str())
+        })?;
+        if self.kind == SinkKind::Html && !self.sends_html(call, name, &args) {
+            return None;
         }
-        None
+        let taken = match which {
+            Args::First => args.into_iter().take(1).collect(),
+            Args::FirstTwo => args.into_iter().take(2).collect(),
+            Args::All => args,
+        };
+        Some((name.to_string(), taken))
     }
 
     /// What a call's receiver is, for the sink tables: a class name
@@ -1838,6 +2039,68 @@ mod tests {
         format!(
             "class S extends HttpServlet {{\n  void doGet(HttpServletRequest request, HttpServletResponse response) throws Exception {{\n{body}\n  }}\n}}"
         )
+    }
+
+    #[test]
+    fn xss_follows_a_request_value_into_what_a_servlet_writes() {
+        const XSS: &str = "java/xss";
+        for body in [
+            "    response.getWriter().println(\"<p>\" + request.getParameter(\"q\") + \"</p>\");",
+            "    PrintWriter out = response.getWriter();\n    out.print(request.getParameter(\"q\"));",
+            "    String q = request.getParameter(\"q\");\n    response.getWriter().write(\"Hi \" + q);",
+            "    response.getWriter().printf(\"<p>%s</p>\", request.getParameter(\"q\"));",
+            "    response.setContentType(\"text/html\");\n    response.getWriter().append(request.getParameter(\"q\"));",
+            "    response.getOutputStream().print(request.getParameter(\"q\"));",
+            "    String q = request.getParameter(\"q\");\n    Object[] args = {\"a\", q};\n    response.getWriter().format(\"%1$s and %2$s\", args);",
+        ] {
+            assert_eq!(flagged(XSS, &servlet(body)).len(), 1, "{body}");
+        }
+        for body in [
+            "    response.getWriter().println(\"<p>hello</p>\");",
+            "    response.getWriter().println(HtmlUtils.htmlEscape(request.getParameter(\"q\")));",
+            "    response.getWriter().println(Encode.forHtml(request.getParameter(\"q\")));",
+            "    response.getWriter().println(StringEscapeUtils.escapeHtml4(request.getParameter(\"q\")));",
+            "    response.getWriter().println(request.getParameter(\"q\").replace(\"<\", \"&lt;\"));",
+            "    response.getWriter().println(Integer.parseInt(request.getParameter(\"n\")));",
+            "    response.setContentType(\"application/json\");\n    response.getWriter().println(request.getParameter(\"q\"));",
+            "    PrintWriter out = new PrintWriter(\"/tmp/log.txt\");\n    out.println(request.getParameter(\"q\"));",
+            "    log.println(request.getParameter(\"q\"));",
+        ] {
+            assert!(flagged(XSS, &servlet(body)).is_empty(), "{body}");
+        }
+    }
+
+    #[test]
+    fn xss_follows_a_request_value_into_a_spring_response_body() {
+        const XSS: &str = "java/xss";
+        let rest = |method: &str| {
+            format!("@RestController class C {{\n  @GetMapping(\"/h\")\n  {method}\n}}")
+        };
+        for body in [
+            "String h(@RequestParam String name) {\n    return \"<h1>\" + name + \"</h1>\";\n  }",
+            "String h(@RequestParam String name) {\n    return String.format(\"<p>%s</p>\", name);\n  }",
+            "ResponseEntity<String> h(@RequestParam String name) {\n    return ResponseEntity.ok(\"<p>\" + name + \"</p>\");\n  }",
+            "ResponseEntity<String> h(@RequestParam String name) {\n    String page = \"<p>\" + name;\n    return ResponseEntity.ok().body(page);\n  }",
+        ] {
+            assert_eq!(flagged(XSS, &rest(body)).len(), 1, "{body}");
+        }
+        let body = "@Controller class C {\n  @GetMapping(\"/h\")\n  @ResponseBody\n  String h(@RequestParam String name) {\n    return \"<p>\" + name;\n  }\n}";
+        assert_eq!(flagged(XSS, body).len(), 1);
+        for method in [
+            "String h(@RequestParam String name) {\n    return \"<p>hello</p>\";\n  }",
+            "String h(@RequestParam String name) {\n    return \"<p>\" + HtmlUtils.htmlEscape(name) + \"</p>\";\n  }",
+            "Map<String, String> h(@RequestParam String name) {\n    return Map.of(\"n\", \"<p>\" + name);\n  }",
+            "String h(@RequestParam String name) {\n    return name;\n  }",
+            "String h(@RequestParam int n) {\n    return \"<p>\" + n;\n  }",
+            "ResponseEntity<String> h(@RequestParam String name) {\n    return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(\"x\" + name);\n  }",
+        ] {
+            assert!(flagged(XSS, &rest(method)).is_empty(), "{method}");
+        }
+        let json = "@RestController class C {\n  @GetMapping(value = \"/h\", produces = MediaType.APPLICATION_JSON_VALUE)\n  String h(@RequestParam String name) {\n    return \"{\\\"n\\\":\\\"\" + name + \"\\\"}\";\n  }\n}";
+        assert!(flagged(XSS, json).is_empty());
+        // A view name, not a response.
+        let view = "@Controller class C {\n  @GetMapping(\"/h\")\n  String h(@RequestParam String name) {\n    return \"page-\" + name;\n  }\n}";
+        assert!(flagged(XSS, view).is_empty());
     }
 
     #[test]
