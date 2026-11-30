@@ -69,6 +69,10 @@ jobs:
             echo "::error::the tag is $GITHUB_REF_NAME, but Cargo.toml's version isn't $base"
             exit 1
           fi
+          if [ -n "$(find changelog.d -name '*.md' ! -name README.md)" ]; then
+            echo "::error::changelog.d has entries the release didn't gather: run scripts/changelog.sh release $base"
+            exit 1
+          fi
           awk -v v="$base" '/^## \[/ { p = index($0, "## [" v "]") == 1; next } p' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
           if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
             echo "::error::CHANGELOG.md has no section for $base"

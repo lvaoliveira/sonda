@@ -71,6 +71,8 @@ jobs:
           RUSTDOCFLAGS: -D warnings
       - name: Rules doc is up to date
         run: cargo run -q --locked -p sonda -- rules --format markdown | diff - docs/rules.md
+      - name: Changelog fragments are named for a section (changelog.d/README.md)
+        run: scripts/changelog.sh check
       # This change's own CLI on this change's code: no function, in any
       # language, over the complexity thresholds (CONTRIBUTING.md).
       - name: No function over the complexity thresholds
@@ -367,6 +369,7 @@ jobs:
         with:
           persist-credentials: false
       - run: shellcheck scripts/*.sh
+      - run: scripts/test-changelog.sh
       # The install script, against a fake release (the release workflow
       # tries the published one).
       - run: scripts/test-install.sh

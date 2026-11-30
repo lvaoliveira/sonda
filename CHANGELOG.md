@@ -7,6 +7,8 @@ file, the report formats and the public library API.
 
 ## [Unreleased]
 
+New entries go in [changelog.d/](changelog.d/README.md), one file per change; a release gathers them here.
+
 ### Added
 
 - The Rules page says in how many projects a `[[rules.ignore]]` entry names each rule
