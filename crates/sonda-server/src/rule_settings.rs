@@ -3,9 +3,13 @@
 //! it, the repository's `sonda.toml` included.
 //!
 //! `sonda scan --upload` applies the project's settings before scanning. For
-//! findings already stored, `rule_off()` (migration 0020) leaves a rule
-//! that's off out of every list, measure and gate; changing a setting
-//! recounts the latest analyses.
+//! findings already stored, the `project_off_rules` view (migration 0030:
+//! each project's rules that are off, as `rule_off()` from migration 0020
+//! decides them) leaves a rule that's off out of every list, measure and
+//! gate; changing a setting recounts the latest analyses. Queries join the
+//! view rather than call `rule_off()` per issue: PostgreSQL can't inline a
+//! SQL function with subqueries, so per issue it cost six index lookups,
+//! most of every page's time on a project with 20,000 issues.
 
 use crate::api::{ApiError, Caller};
 use crate::health::rfc3339;
@@ -506,8 +510,9 @@ pub async fn get_project(
         .map(|h| h.4.as_ref().and_then(|p| p["revision"].as_str()) == Some(expected.as_str()));
     // Open findings per rule: (counted, left out).
     let findings: HashMap<String, (i64, i64)> = sqlx::query_as::<_, (String, i64, i64)>(
-        "SELECT rule, count(*) FILTER (WHERE NOT rule_off(project_id, rule)),
-                count(*) FILTER (WHERE rule_off(project_id, rule))
+        "WITH off AS (SELECT rule FROM project_off_rules WHERE project_id = $1)
+         SELECT rule, count(*) FILTER (WHERE rule NOT IN (SELECT rule FROM off)),
+                count(*) FILTER (WHERE rule IN (SELECT rule FROM off))
          FROM issues
          WHERE project_id = $1 AND branch = $2 AND fixed_analysis_id IS NULL
            AND status IN ('open', 'confirmed')

@@ -207,7 +207,9 @@ pub async fn get_security(
          LEFT JOIN analyses xa ON xa.id = i.fixed_analysis_id
          JOIN (SELECT project_id, branch, min(id) AS id FROM analyses GROUP BY 1, 2) first
            ON first.project_id = i.project_id AND first.branch = i.branch
-         WHERE i.category = 'vulnerability' AND NOT rule_off(i.project_id, i.rule)",
+         WHERE i.category = 'vulnerability'
+           AND NOT EXISTS (SELECT 1 FROM project_off_rules o
+                           WHERE o.project_id = i.project_id AND o.rule = i.rule)",
     )
     .fetch_all(pool)
     .await?;

@@ -216,7 +216,9 @@ async fn recount_locked(
     let issues: Vec<CountedIssue> = sqlx::query_as(
         "SELECT category, severity, effort_minutes, is_new FROM issues
          WHERE project_id = $1 AND branch = $2 AND fixed_analysis_id IS NULL
-           AND status <> ALL($3::issue_status[]) AND NOT rule_off(project_id, rule)",
+           AND status <> ALL($3::issue_status[])
+           AND NOT EXISTS (SELECT 1 FROM project_off_rules o
+                           WHERE o.project_id = issues.project_id AND o.rule = issues.rule)",
     )
     .bind(project)
     .bind(branch)

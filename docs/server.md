@@ -367,6 +367,10 @@ each issue needs, not to silence rules, to run the tests, and to check with
 on the list for the selected issues or the first 50 matching
 ([ADR-0025](adr/0025-fixing-with-an-ai-assistant.md)).
 
+`GET /api/issues/counts` answers `{"open": N, "vulnerabilities": N}`: the
+open and confirmed issues on every project's main branch, and the
+vulnerabilities among them. The web app shows them in its navigation.
+
 `PATCH /api/issues/{id}` with `{"status": "confirmed"}` and/or
 `{"assignee": "alice"}` (`""` unassigns) changes triage. A change needs the
 token, or a browser session plus a `Sonda-Csrf` header. Each change is

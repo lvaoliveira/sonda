@@ -75,7 +75,9 @@ turned on in the profile runs without touching the repository.
 What the scanner applies only affects new analyses. For findings already
 stored, ADR-0016's mechanism keeps working: a rule off in the project's
 profile or adjustments is left out of lists, measures and the gate at
-once, through the same `rule_off()`. A severity change applies from the
+once, through the same `rule_off()` (since migration 0030, queries join
+the `project_off_rules` view, which lists what `rule_off()` would say yes
+to, rather than call it per issue). A severity change applies from the
 next scan.
 
 ### Screens
