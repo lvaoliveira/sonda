@@ -32,7 +32,10 @@ pub(crate) struct FileAnalysis {
     pub(crate) facts: Vec<(String, String)>,
     /// The semantic layer ran out of time: semantic rules found nothing.
     pub(crate) semantic_incomplete: bool,
-    /// Of the exact bytes analyzed, so a later upload can prove it sends the same source.
+    /// Of the file's decoded text, so a later upload can prove it sends the
+    /// same source. `analyze` hashes the text it is given; the scanner
+    /// replaces that with the hash of the text before its rewrites (a Vue
+    /// component's, a lone carriage return's).
     pub(crate) sha256: Sha256,
 }
 
@@ -201,7 +204,7 @@ pub(crate) fn analyze(
         .chain(taint_facts)
         .collect(),
         semantic_incomplete,
-        sha256: Digest(sha2::Sha256::digest(bytes).into()),
+        sha256: Digest(sha2::Sha256::digest(src.as_bytes()).into()),
     })
 }
 

@@ -11,6 +11,7 @@ use crate::duplication;
 use crate::error::Error;
 use crate::git::{self, Auto};
 use crate::lang::{JS_TS, Lang};
+use crate::model::{Digest, Sha256};
 use crate::newcode::{Basis, NewCode};
 use crate::project::ProjectAnalysis;
 use crate::rules::RuleSet;
@@ -19,6 +20,7 @@ use crate::worker::WorkerPool;
 use ignore::WalkBuilder;
 use ignore::overrides::OverrideBuilder;
 use rayon::prelude::*;
+use sha2::Digest as _;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::Read;
@@ -486,10 +488,10 @@ fn analyze_all(
         paths
             .par_iter()
             .map(|c| {
-                let Ok(src) = load(c) else {
+                let Ok(loaded) = load(c) else {
                     return (None, None);
                 };
-                let key = cache.key(&c.rel, c.lang, &src);
+                let key = cache.key(&c.rel, c.lang, &loaded.text);
                 let hit = cache.get(&key, &c.rel, c.lang, rules);
                 (Some(key), hit)
             })
@@ -559,17 +561,19 @@ fn analyze_files(
                 paths
                     .par_iter()
                     .map(|c| {
-                        let src = load(c)?;
+                        let loaded = load(c)?;
                         let deadline = Instant::now() + timeout;
-                        analysis::analyze(&c.rel, c.lang, &src, rules, cfg, deadline)
+                        analysis::analyze(&c.rel, c.lang, &loaded.text, rules, cfg, deadline)
+                            .map(|f| loaded.stamp(f))
                             .map_err(|e| format!("{}: skipped, {e}", c.rel))
                     })
                     .collect()
             }))
         }
         Isolation::Workers { program, sandbox } => {
-            WorkerPool::new(program, cfg, timeout, opts.jobs, *sandbox)?
-                .run(paths, |c| load(c).map(|src| (c.rel.as_str(), c.lang, src)))
+            WorkerPool::new(program, cfg, timeout, opts.jobs, *sandbox)?.run(paths, |c| {
+                load(c).map(|l| (c.rel.as_str(), c.lang, l.text, l.sha256))
+            })
         }
     }
 }
@@ -997,8 +1001,27 @@ fn lone_cr_as_newline(src: String) -> String {
     String::from_utf8(out).expect("one ASCII byte replaced by another")
 }
 
+/// A file's text as the analysis reads it, and the hash of its decoded
+/// text (the bytes of a UTF-8 file) before any of the rewrites below, which
+/// is what the report carries as the file's `sha256` and what `sonda upload`
+/// hashes again to prove it sends the same source.
+pub(crate) struct Loaded {
+    pub(crate) text: String,
+    pub(crate) sha256: Sha256,
+}
+
+impl Loaded {
+    /// `f` with this file's hash: the analysis hashes the text it was given,
+    /// which for a Vue component or a file with lone carriage returns is a
+    /// rewritten one.
+    pub(crate) fn stamp(&self, mut f: FileAnalysis) -> FileAnalysis {
+        f.sha256 = self.sha256;
+        f
+    }
+}
+
 /// A candidate's source text, or the warning explaining why it is skipped.
-fn load_source(c: &Candidate, max_bytes: u64, scan: &ScanConfig) -> Result<String, String> {
+fn load_source(c: &Candidate, max_bytes: u64, scan: &ScanConfig) -> Result<Loaded, String> {
     let rel = &c.rel;
     let max_kb = scan.max_file_size_kb;
     let bytes = read_capped(c, max_bytes)
@@ -1006,6 +1029,7 @@ fn load_source(c: &Candidate, max_bytes: u64, scan: &ScanConfig) -> Result<Strin
         .ok_or_else(|| format!("{rel}: skipped, larger than {max_kb} KB"))?;
     let src =
         decode_source(rel, bytes).ok_or_else(|| format!("{rel}: skipped, not valid UTF-8"))?;
+    let sha256 = Digest(sha2::Sha256::digest(src.as_bytes()).into());
     let src = lone_cr_as_newline(src);
     let src = if rel.ends_with(".vue") {
         vue_script_only(&src)
@@ -1029,7 +1053,7 @@ fn load_source(c: &Candidate, max_bytes: u64, scan: &ScanConfig) -> Result<Strin
             "{rel}: skipped, says it's generated (\"{marker}\"; scan.skip_generated = false analyzes it)"
         ));
     }
-    Ok(src)
+    Ok(Loaded { text: src, sha256 })
 }
 
 /// Each `package.json`'s directory and every package name it declares (all
@@ -1303,6 +1327,46 @@ mod tests {
         assert_eq!(out.lines().nth(4), Some("const a = 1;"));
         assert!(out.lines().take(4).all(|l| l.trim().is_empty()));
         assert!(!out.contains("template") && !out.contains("style"));
+    }
+
+    /// What `sonda upload` hashes again: the decoded text, before the
+    /// rewrites a Vue component, a lone carriage return or newer Python
+    /// syntax get for the parser.
+    #[test]
+    fn the_reports_sha256_is_of_the_files_decoded_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let files: [(&str, &[u8]); 4] = [
+            (
+                "a.vue",
+                b"<template><p/></template>\n<script>\nconst a = 1;\n</script>\n",
+            ),
+            ("lazy.py", b"lazy import json\n"),
+            ("cr.js", b"var a;\rvar b;\r"),
+            ("latin1.py", b"# coding: latin-1\nx = '\xe9'\n"),
+        ];
+        for (name, bytes) in files {
+            std::fs::write(dir.path().join(name), bytes).unwrap();
+        }
+        let cfg = Config::default();
+        let rules = RuleSet::new(&cfg.rules).unwrap();
+        let opts = ScanOptions {
+            root: dir.path().to_path_buf(),
+            new_code_ref: None,
+            coverage: vec![],
+            isolation: Isolation::InProcess,
+            jobs: None,
+            advisories: None,
+            baseline: Default::default(),
+            cache: None,
+        };
+        let r = scan(&opts, &cfg, &rules).unwrap();
+        assert_eq!(r.files.len(), 4, "{:?}", r.warnings);
+        for (name, bytes) in files {
+            let text = decode_source(name, bytes.to_vec()).unwrap();
+            let expected = Digest(sha2::Sha256::digest(text.as_bytes()).into());
+            let f = r.files.iter().find(|f| f.path == name).unwrap();
+            assert_eq!(f.sha256, expected, "{name}");
+        }
     }
 
     use super::*;

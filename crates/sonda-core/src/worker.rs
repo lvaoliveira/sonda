@@ -15,7 +15,7 @@ use crate::analysis::{self, FileAnalysis, FileError, Token};
 use crate::config::Config;
 use crate::error::Error;
 use crate::lang::Lang;
-use crate::model::{Digest, FileMetrics, FlowStep, Issue, Severity};
+use crate::model::{Digest, FileMetrics, FlowStep, Issue, Severity, Sha256};
 use crate::rules::{self, RuleSet};
 use crate::sandbox::{self, SandboxMode, Status};
 use std::io::{self, BufReader, BufWriter, Read, Write};
@@ -498,7 +498,10 @@ fn abort_on_test_marker(_src: &str) {
 // ----------------------------------------------------------- parent side
 
 /// One file to analyze: its root-relative path, language and source.
-pub(crate) type Job<'a> = (&'a str, Lang, String);
+/// A file to analyze: its path, language, text as the analysis reads it,
+/// and the hash the report carries for it (of its decoded text, which the
+/// text may be a rewrite of).
+pub(crate) type Job<'a> = (&'a str, Lang, String, Sha256);
 
 /// Runs analysis in worker processes, one per CPU.
 pub(crate) struct WorkerPool<'a> {
@@ -593,7 +596,7 @@ impl<'a> WorkerPool<'a> {
     fn analyze(
         &self,
         slot: &mut Option<Worker>,
-        (path, lang, src): Job<'_>,
+        (path, lang, src, sha256): Job<'_>,
     ) -> Result<Result<FileAnalysis, String>, Error> {
         let worker = match slot {
             Some(w) => w,
@@ -612,7 +615,14 @@ impl<'a> WorkerPool<'a> {
         let request = encode_request(path, lang, self.file_timeout, &src);
         let failure = match worker.ask(&request, self.deadline) {
             Ok(frame) => match decode_response(&frame, path, lang) {
-                Ok(result) => return Ok(result.map_err(|e| format!("{path}: skipped, {e}"))),
+                Ok(result) => {
+                    return Ok(result
+                        .map(|mut f| {
+                            f.sha256 = sha256;
+                            f
+                        })
+                        .map_err(|e| format!("{path}: skipped, {e}")));
+                }
                 Err(e) => format!("invalid response from the analysis worker ({e})"),
             },
             Err(why) => why,
@@ -1029,7 +1039,12 @@ mod tests {
         pool.deadline = deadline;
         let items = ["a.js", "b.js", "c.js"];
         pool.run(&items, |p| {
-            Ok((*p, Lang::JavaScript, "eval(x);\n".to_string()))
+            Ok((
+                *p,
+                Lang::JavaScript,
+                "eval(x);\n".to_string(),
+                Digest([0; 32]),
+            ))
         })
         .unwrap()
     }
@@ -1111,7 +1126,9 @@ mod tests {
         )
         .unwrap();
         let err = pool
-            .run(&["a.js"], |p| Ok((*p, Lang::JavaScript, String::new())))
+            .run(&["a.js"], |p| {
+                Ok((*p, Lang::JavaScript, String::new(), Digest([0; 32])))
+            })
             .unwrap_err();
         assert!(err.to_string().contains("cannot start analysis worker"));
     }
