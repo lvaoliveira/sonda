@@ -220,9 +220,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md), including [how to add a rule](CONTRIBUTI
 sonda covers SonarQube's core loop: analyze, measure, judge new code, and
 gate the build, with a server that keeps the history, tracks triage and
 decorates pull requests on GitHub. Its more than 2,000 rules cover most of
-SonarQube's rules for JavaScript, TypeScript, Python, Java and C#; Rust is
-earlier
-([progress](docs/sonar-parity/README.md)). It does not (yet) have:
+SonarQube's rules for JavaScript, TypeScript, Python, Java and C#, and each
+of its Rust rules, about half of those only as far as a file shows the types
+they need ([progress](docs/sonar-parity/README.md)). It does not (yet) have:
 
 - **Taint analysis for C/C++.** Seven C# rules
   follow a value from an ASP.NET Core request into a SQL query, an OS
