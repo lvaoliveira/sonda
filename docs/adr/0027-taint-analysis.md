@@ -99,6 +99,13 @@
   package imported under a name its path doesn't give isn't resolved.
   The command line, standard input and the environment are the program's
   own, not a request's.
+  Ruby built (T2 to T4, on its binder, ADR-0033): `ruby/sql-injection`,
+  `ruby/command-injection`, `ruby/path-injection`, `ruby/open-redirect`,
+  `ruby/ssrf`, `ruby/code-injection` and `ruby/xss`, from `params`, `cookies`
+  and `request`, through the methods of the file and, by their class and its
+  parents, across files. Cross-site scripting is built for PHP and Ruby only;
+  for the other languages it still waits for a model of their templating
+  engines.
 - Date: 2026-11-07
 
 ## Context
