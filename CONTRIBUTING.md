@@ -232,7 +232,9 @@ other processes, and say why in a comment.
    fuzz crate's own), and run `scripts/changelog.sh release x.y.z`: it moves
    the fragments in `changelog.d/` and `CHANGELOG.md`'s `Unreleased` entries
    under `## [x.y.z] - date` and deletes the fragments. Add a short summary
-   above its headings. Merge it.
+   above its headings. Point the install commands at the new tag
+   (`git grep -n 'v<previous version>' docs`) and the false-positive form's
+   version placeholder (`.github/ISSUE_TEMPLATE/false-positive.yml`). Merge it.
 2. Optionally, try it first: tag the merge commit `vx.y.z-rc.1` and push
    that. It runs everything a release does, for real, and publishes a
    pre-release, with the image tagged `x.y.z-rc.1`: try those on a server.
