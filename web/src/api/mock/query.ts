@@ -29,10 +29,16 @@ export function queryIssues(all: IssueDetail[], q: IssueQuery): IssuePage {
     limit: q.limit,
     items: matching.slice(q.offset, q.offset + q.limit).map(summary),
     facets: { ...facets, project: projects },
+    ruleNames: Object.fromEntries(
+      Object.keys(facets.rule).flatMap((id) => {
+        const name = all.find((i) => i.rule === id)?.ruleName
+        return name ? [[id, name]] : []
+      }),
+    ),
   }
 }
 
-const FACETS: FacetKey[] = ['severity', 'category', 'status', 'component', 'language']
+const FACETS: FacetKey[] = ['severity', 'category', 'status', 'component', 'language', 'rule']
 
 function matches(i: IssueSummary, q: IssueQuery, ignore?: FacetKey): boolean {
   for (const key of FACETS) {

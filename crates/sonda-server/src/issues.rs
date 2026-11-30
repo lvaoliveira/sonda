@@ -79,7 +79,8 @@ const FILTERED: &str = "
       AND ($8::text IS NULL OR s.assignee = $8)
       AND (NOT $9 OR s.is_new)
       AND (cardinality($10::bigint[]) = 0 OR s.id = ANY($10))
-      AND (cardinality($11::text[]) = 0 OR s.language = ANY($11))";
+      AND (cardinality($11::text[]) = 0 OR s.language = ANY($11))
+      AND (cardinality($12::text[]) = 0 OR s.rule = ANY($12))";
 
 const SEVERITY_RANK: &str =
     "array_position(ARRAY['blocker','critical','major','minor','info'], s.severity)";
@@ -104,6 +105,8 @@ pub struct ListQuery {
     ids: Option<String>,
     /// Comma-separated, as sonda names them: `csharp`, `typescript`, ...
     language: Option<String>,
+    /// Comma-separated rule ids, such as `common/cognitive-complexity`.
+    rule: Option<String>,
     offset: Option<i64>,
     limit: Option<i64>,
 }
@@ -118,6 +121,9 @@ pub struct Page {
     /// For each facet, the count per value, as if that facet had no
     /// selection, so choosing one severity keeps the others' counts.
     pub facets: BTreeMap<&'static str, BTreeMap<String, i64>>,
+    /// The name of each rule in the `rule` facet, so a page can show
+    /// "Cognitive complexity of functions..." rather than only its id.
+    pub rule_names: BTreeMap<String, &'static str>,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -173,6 +179,7 @@ struct Filters {
     new: bool,
     ids: Vec<i64>,
     language: Vec<String>,
+    rule: Vec<String>,
 }
 
 impl Filters {
@@ -199,10 +206,11 @@ impl Filters {
                 })
                 .collect::<Result<_, _>>()?,
             language: languages(q.language)?,
+            rule: rules(q.rule)?,
         })
     }
 
-    /// Binds `scoped()` and `FILTERED` parameters ($1-$11) onto `query`.
+    /// Binds `scoped()` and `FILTERED` parameters ($1-$12) onto `query`.
     /// `except` binds an empty list for that facet instead.
     fn bind<'q, O>(
         &'q self,
@@ -229,6 +237,7 @@ impl Filters {
             .bind(self.new)
             .bind(&self.ids)
             .bind(facet("language", &self.language))
+            .bind(facet("rule", &self.rule))
     }
 }
 
@@ -238,6 +247,16 @@ fn languages(raw: Option<String>) -> Result<Vec<String>, ApiError> {
     let values = list(raw, "language", None)?;
     if let Some(bad) = values.iter().find(|v| !crate::ingest::is_language_name(v)) {
         return Err(ApiError::BadRequest(format!("invalid language {bad:?}")));
+    }
+    Ok(values)
+}
+
+/// The rule filter: ids from this build's catalog. Ingest refuses an issue
+/// from a rule it doesn't know, so every stored issue's rule is in it.
+fn rules(raw: Option<String>) -> Result<Vec<String>, ApiError> {
+    let values = list(raw, "rule", None)?;
+    if let Some(bad) = values.iter().find(|v| sonda_core::rules::find(v).is_none()) {
+        return Err(ApiError::BadRequest(format!("unknown rule {bad:?}")));
     }
     Ok(values)
 }
@@ -279,7 +298,7 @@ async fn matching(
     let items_sql = format!(
         "{scoped} SELECT {columns} {FILTERED}
          ORDER BY {SEVERITY_RANK}, s.project_key, s.path, s.line, s.id
-         OFFSET $12 LIMIT $13"
+         OFFSET $13 LIMIT $14"
     );
     let items: Vec<IssueView> = filters
         .bind(sqlx::query_as(sqlx::AssertSqlSafe(items_sql)), None)
@@ -353,6 +372,7 @@ pub async fn list_issues(
         ("status", "s.state"),
         ("component", "s.component"),
         ("language", "s.language"),
+        ("rule", "s.rule"),
     ] {
         // Issues in files without a language don't count toward one.
         let sql = format!(
@@ -364,12 +384,19 @@ pub async fn list_issues(
             .await?;
         facets.insert(name, rows.into_iter().collect());
     }
+    let rule_names = facets
+        .get("rule")
+        .into_iter()
+        .flat_map(BTreeMap::keys)
+        .filter_map(|id| sonda_core::rules::find(id).map(|r| (id.clone(), r.name)))
+        .collect();
     Ok(Json(Page {
         total,
         offset,
         limit,
         items,
         facets,
+        rule_names,
     }))
 }
 

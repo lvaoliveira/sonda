@@ -98,6 +98,7 @@ describe('issue queries', () => {
       status: ['open', 'confirmed'],
       component: [],
       language: [],
+      rule: [],
       file: '',
       assignee: ME,
       isNew: true,
@@ -121,6 +122,10 @@ describe('issue queries', () => {
     expect(csharp?.filter.language).toEqual(['csharp'])
     expect(csharp?.description).toContain('C#')
     expect(issueSearchParams(toQuery(csharp!.filter, '', 0)).get('language')).toBe('csharp')
+    const rules = filterFromParams(new URLSearchParams('rule=common/cognitive-complexity,js/eqeqeq'))
+    expect(rules?.filter.rule).toEqual(['common/cognitive-complexity', 'js/eqeqeq'])
+    expect(rules?.description).toBe('Showing common/cognitive-complexity and js/eqeqeq — from the metric you clicked')
+    expect(issueSearchParams(toQuery(rules!.filter, '', 0)).get('rule')).toBe('common/cognitive-complexity,js/eqeqeq')
   })
 
   it('ignores empty or unknown drill-down parameters', () => {
@@ -147,6 +152,14 @@ describe('the mock server', () => {
     expect(critical.facets.severity).toEqual(all().facets.severity)
     expect(critical.items.every((i) => i.severity === 'critical')).toBe(true)
     expect(critical.facets.category).not.toEqual(all().facets.category)
+  })
+
+  it('filters by rule, counting each one, with its name', () => {
+    const complexity = all({ rule: ['java/cognitive-complexity'] })
+    expect(complexity.total).toBe(1)
+    expect(complexity.items[0].rule).toBe('java/cognitive-complexity')
+    expect(complexity.facets.rule).toEqual(all().facets.rule)
+    expect(complexity.ruleNames['java/cognitive-complexity']).toBe(issues.find((i) => i.rule === 'java/cognitive-complexity')?.ruleName)
   })
 
   it('filters by assignee and path', () => {
