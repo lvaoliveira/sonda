@@ -99,6 +99,22 @@
   package imported under a name its path doesn't give isn't resolved.
   The command line, standard input and the environment are the program's
   own, not a request's.
+  Ruby built (T2 to T4, on its binder, ADR-0033): `ruby/sql-injection`,
+  `ruby/command-injection`, `ruby/path-injection`, `ruby/open-redirect`,
+  `ruby/ssrf`, `ruby/code-injection` and `ruby/xss`, from `params`, `cookies`
+  and `request`, through the methods of the file and, by their class and its
+  parents, across files. Cross-site scripting is built for PHP, Ruby and
+  JavaScript and TypeScript: `js/xss` follows a request's value into what an
+  Express, Fastify or Koa response sends (`res.send`, `write` and `end`, also
+  after `res.status(..)` and the other methods that return the response). It
+  leaves out a response given a type other than HTML anywhere in its function
+  (`res.type('json')`, `Content-Type: text/plain`), `res.json` and `res.render`
+  (the engine escapes), and a value that went through `encodeURI*` or a
+  `replace` that writes an entity. On Express's examples, Ghost, Strapi,
+  NodeBB, parse-server, n8n, Juice Shop and NodeGoat it reports one finding, a
+  reflected value in Express's own `vhost` example; the sinks that need a
+  browser's source (`innerHTML`, `document.write`) have none to follow. For the
+  other languages it still waits for a model of their templating engines.
 - Date: 2026-11-07
 
 ## Context
