@@ -656,9 +656,22 @@ fn validate_sources(
         if !seen_sources.insert(s.path) {
             return Err(invalid("a source is sent twice".into()));
         }
-        sources.entry(actual).or_insert(s.content);
+        sources.entry(actual).or_insert_with(|| storable(s.content));
     }
     Ok(sources.into_iter().collect())
+}
+
+/// `content` as the `sources` table can hold it: PostgreSQL's `text` has no
+/// room for a NUL byte, which a source file can legitimately contain (a
+/// `"\0"` written literally in a string). It becomes U+FFFD, the replacement
+/// character, so the file is stored and shown rather than the whole upload
+/// failing. The file's `sha256` stays that of its real content.
+fn storable(content: String) -> String {
+    if content.contains('\0') {
+        content.replace('\0', "\u{FFFD}")
+    } else {
+        content
+    }
 }
 
 /// Each issue in a file of the report, from a rule this server knows, with
@@ -927,6 +940,12 @@ mod tests {
     use flate2::Compression;
     use flate2::write::GzEncoder;
     use std::io::Write;
+
+    #[test]
+    fn a_nul_byte_in_a_source_becomes_the_replacement_character() {
+        assert_eq!(storable("a\0b".to_string()), "a\u{FFFD}b");
+        assert_eq!(storable("plain".to_string()), "plain");
+    }
 
     #[test]
     fn a_small_body_that_inflates_past_the_cap_is_refused() {
