@@ -9,6 +9,24 @@ file, the report formats and the public library API.
 
 New entries go in [changelog.d/](changelog.d/README.md), one file per change; a release gathers them here.
 
+## [0.4.0] - 2026-11-30
+
+Go ([ADR-0031](docs/adr/0031-go.md)), PHP ([ADR-0032](docs/adr/0032-php.md))
+and Ruby ([ADR-0033](docs/adr/0033-ruby.md)) are analyzed: parsed, measured
+and checked by rules of their own, each with taint analysis that follows a
+request's value across the project's files. Taint analysis also comes to
+Java, Rust, C and C++, so every analyzed language has it now. Code an
+operator runs rather than a request reaches (migrations, seeds, Rake tasks,
+scripts) skips the vulnerability rules that read a file's shape, in every
+language but C and C++, and `[[rules.ignore]]` in `sonda.toml`
+([ADR-0034](docs/adr/0034-rules-ignore.md)) says where else a rule doesn't
+report, shown on the server's Rules pages. `sonda scan --cache`
+([ADR-0030](docs/adr/0030-scan-cache.md)) reuses each unchanged file's
+analysis. **Upgrading:** rerun `scripts/setup-server.sh` (or pull the new
+image); there are no new migrations. A scan that reports a different number
+of issues than 0.3.0 did on the same code is expected: see **Changed rule
+results**.
+
 ### Added
 
 - The Rules page says in how many projects a `[[rules.ignore]]` entry names each rule
@@ -169,6 +187,35 @@ New entries go in [changelog.d/](changelog.d/README.md), one file per change; a 
   (`let n = text::wrap(&p.name);` into a query). `fs::write(path, contents)`
   takes only its first argument as the path. A glob import (`use crate::db::*;`)
   names the functions and types of its module when the file has just one.
+- Reporting a false positive: a form on GitHub that asks for the rule's id,
+  the version, the smallest code that shows it and whether SonarQube reports
+  it, and a link to it, with the rule and version filled in, on an issue
+  marked a false positive in the server. Nothing is sent unless the reporter
+  posts it.
+
+- Taint analysis for Java ([ADR-0027](docs/adr/0027-taint-analysis.md)):
+  eight rules, `java/sql-injection` (S3649), `java/command-injection`
+  (S2076), `java/path-injection` (S2083), `java/open-redirect` (S5146),
+  `java/ssrf` (S5144), `java/code-injection` (S5334),
+  `java/xpath-injection` (S2091) and `java/ldap-injection` (S2078), follow a
+  request's value from a servlet's, Spring's or JAX-RS's request into the
+  sink, through variables, string operations, builders and collections,
+  through the methods of its file and across the project's other files (a
+  method of another class, through its interface or base class too), in
+  both directions: a value passed to a method that reaches a sink, and a
+  method's result that reaches one, and report the path it took, each step
+  in its file. A value that is checked
+  (`matches`, `startsWith`, a canonical path, an allow-list's `contains`)
+  is taken as validated. Java gets a binder (scopes and symbols, ADR-0008
+  S1) for it. Overloads of one name and arity are not followed, as a call
+  can't tell them apart.
+
+### Fixed
+
+- Scanning JavaScript or TypeScript no longer overflows the stack on a file
+  whose exported name is declared in terms of itself, such as
+  `export const f = f;` or `const a = b; const b = a; export { a };`. Found
+  by the fuzzer.
 
 ### Changed rule results
 
@@ -199,38 +246,6 @@ New entries go in [changelog.d/](changelog.d/README.md), one file per change; a 
 - `py/regex-reluctant-instead-of-class` (and Java's) reports a lazy dot only
   before a character that ends the pattern's sequence (`".*?"`), not before
   a longer end such as `.*?\?=`, where a negated class would match less.
-
-### Added
-
-- Reporting a false positive: a form on GitHub that asks for the rule's id,
-  the version, the smallest code that shows it and whether SonarQube reports
-  it, and a link to it, with the rule and version filled in, on an issue
-  marked a false positive in the server. Nothing is sent unless the reporter
-  posts it.
-
-- Taint analysis for Java ([ADR-0027](docs/adr/0027-taint-analysis.md)):
-  eight rules, `java/sql-injection` (S3649), `java/command-injection`
-  (S2076), `java/path-injection` (S2083), `java/open-redirect` (S5146),
-  `java/ssrf` (S5144), `java/code-injection` (S5334),
-  `java/xpath-injection` (S2091) and `java/ldap-injection` (S2078), follow a
-  request's value from a servlet's, Spring's or JAX-RS's request into the
-  sink, through variables, string operations, builders and collections,
-  through the methods of its file and across the project's other files (a
-  method of another class, through its interface or base class too), in
-  both directions: a value passed to a method that reaches a sink, and a
-  method's result that reaches one, and report the path it took, each step
-  in its file. A value that is checked
-  (`matches`, `startsWith`, a canonical path, an allow-list's `contains`)
-  is taken as validated. Java gets a binder (scopes and symbols, ADR-0008
-  S1) for it. Overloads of one name and arity are not followed, as a call
-  can't tell them apart.
-
-### Fixed
-
-- Scanning JavaScript or TypeScript no longer overflows the stack on a file
-  whose exported name is declared in terms of itself, such as
-  `export const f = f;` or `const a = b; const b = a; export { a };`. Found
-  by the fuzzer.
 
 ## [0.3.0] - 2026-11-17
 
