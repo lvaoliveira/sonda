@@ -22,13 +22,21 @@ language but C and C++, and `[[rules.ignore]]` in `sonda.toml`
 ([ADR-0034](docs/adr/0034-rules-ignore.md)) says where else a rule doesn't
 report, shown on the server's Rules pages. `sonda scan --cache`
 ([ADR-0030](docs/adr/0030-scan-cache.md)) reuses each unchanged file's
-analysis. **Upgrading:** rerun `scripts/setup-server.sh` (or pull the new
-image); there are no new migrations. A scan that reports a different number
+analysis, and the web app says when a newer release is out. **Upgrading:**
+rerun `scripts/setup-server.sh` (or pull the new image); there are no new
+migrations. The server now asks GitHub for the latest release once a day
+([ADR-0035](docs/adr/0035-update-check.md)); set `SONDA_UPDATE_CHECK=false`
+if it mustn't connect out. A scan that reports a different number
 of issues than 0.3.0 did on the same code is expected: see **Changed rule
 results**.
 
 ### Added
 
+- The web app says when a newer sonda is out, with links to its release notes and the
+  upgrade steps; dismissed, it stays hidden until a later release. The server asks
+  GitHub for the latest release at startup and daily ([ADR-0035](docs/adr/0035-update-check.md)),
+  sending nothing but the request and its version; `SONDA_UPDATE_CHECK=false` turns this
+  off. `GET /api/session` has the newer version as `latestVersion`.
 - The Rules page says in how many projects a `[[rules.ignore]]` entry names each rule
   (`ignoredIn` in `GET /api/rules`): it still runs there, but not in some paths.
 - Java and C# have path conventions for operators' code too (ADR-0033): Java `liquibase`
