@@ -28,7 +28,7 @@ files are skipped: 979 of VS Code's.
   analyzed. Fewer workers barely lower the peak: it's reached as much after
   the workers finish, while duplication is detected across the whole
   repository, as while they run.
-- **Per file**, as [configured](../README.md#configuration):
+- **Per file**, as [configured](configuration.md):
   - files larger than `scan.max_file_size_kb` (1024 KB by default) are
     skipped with a warning;
   - each file gets `scan.file_timeout_secs` (10 s by default) to be parsed
