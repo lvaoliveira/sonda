@@ -534,6 +534,22 @@ const CODE_SINKS: &[Sink] = &[
     (&["MVEL"], &["eval", "compileExpression"], Args::First),
 ];
 
+/// The methods that are sinks of a kind.
+fn sink_table(kind: SinkKind) -> Option<&'static [Sink]> {
+    Some(match kind {
+        SinkKind::Sql => SQL_SINKS,
+        SinkKind::Command => COMMAND_SINKS,
+        SinkKind::Path => PATH_SINKS,
+        SinkKind::Redirect => REDIRECT_SINKS,
+        SinkKind::Ssrf => SSRF_SINKS,
+        SinkKind::XPath => XPATH_SINKS,
+        SinkKind::Ldap => LDAP_SINKS,
+        SinkKind::Code => CODE_SINKS,
+        SinkKind::Html => HTML_SINKS,
+        SinkKind::Format => return None,
+    })
+}
+
 /// What the file must contain for the kind's sinks to be in it.
 fn might_have_sinks(src: &[u8], kind: SinkKind) -> bool {
     // Names are case-insensitive here: a field called `jdbcTemplate`, a
@@ -1791,18 +1807,7 @@ impl<'a, 't> Cx<'a, 't> {
             return Some((format!("new {ty}"), args));
         }
         let name = self.text(call.child_by_field_name("name")?);
-        let table: &[Sink] = match self.kind {
-            SinkKind::Sql => SQL_SINKS,
-            SinkKind::Command => COMMAND_SINKS,
-            SinkKind::Path => PATH_SINKS,
-            SinkKind::Redirect => REDIRECT_SINKS,
-            SinkKind::Ssrf => SSRF_SINKS,
-            SinkKind::XPath => XPATH_SINKS,
-            SinkKind::Ldap => LDAP_SINKS,
-            SinkKind::Code => CODE_SINKS,
-            SinkKind::Html => HTML_SINKS,
-            SinkKind::Format => return None,
-        };
+        let table = sink_table(self.kind)?;
         if self.kind == SinkKind::Redirect
             && matches!(name, "setHeader" | "addHeader" | "header")
             && args
@@ -1811,28 +1816,31 @@ impl<'a, 't> Cx<'a, 't> {
         {
             return Some((name.to_string(), args.into_iter().skip(1).collect()));
         }
-        let receiver = self.receiver_key(call.child_by_field_name("object"));
-        for (receivers, methods, which) in table {
-            if !methods.contains(&name) {
-                continue;
-            }
-            if !receiver
-                .as_ref()
-                .is_some_and(|r| receivers.contains(&r.as_str()))
-            {
-                continue;
-            }
-            if self.kind == SinkKind::Html && !self.sends_html(call, name, &args) {
-                return None;
-            }
-            let taken = match which {
-                Args::First => args.into_iter().take(1).collect(),
-                Args::FirstTwo => args.into_iter().take(2).collect(),
-                Args::All => args,
-            };
-            return Some((name.to_string(), taken));
+        self.table_match(call, name, args, table)
+    }
+
+    /// The row of a sink table a call matches, by its method and its
+    /// receiver, and the arguments that row takes.
+    fn table_match(
+        &self,
+        call: Node<'t>,
+        name: &str,
+        args: Vec<Node<'t>>,
+        table: &[Sink],
+    ) -> Option<(String, Vec<Node<'t>>)> {
+        let receiver = self.receiver_key(call.child_by_field_name("object"))?;
+        let (_, _, which) = table.iter().find(|(receivers, methods, _)| {
+            methods.contains(&name) && receivers.contains(&receiver.as_str())
+        })?;
+        if self.kind == SinkKind::Html && !self.sends_html(call, name, &args) {
+            return None;
         }
-        None
+        let taken = match which {
+            Args::First => args.into_iter().take(1).collect(),
+            Args::FirstTwo => args.into_iter().take(2).collect(),
+            Args::All => args,
+        };
+        Some((name.to_string(), taken))
     }
 
     /// What a call's receiver is, for the sink tables: a class name
