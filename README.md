@@ -128,6 +128,9 @@ It runs with Docker Compose, as a `sonda` container plus PostgreSQL. See
 ```toml
 [scan]
 exclude = ["**/node_modules/**", "**/dist/**", "**/*.min.js"]
+# `exclude` replaces the defaults (node_modules, dist, build, vendor, *.min.js),
+# so repeat the ones you want. Test fixtures that are deliberately wrong
+# ("**/fixtures/**", a linter's "**/resources/test/**") belong here too.
 max_file_size_kb = 1024    # larger files are skipped with a warning
 skip_minified = true       # skip JS/TS that looks minified (average line > 200 chars)
 skip_generated = true      # skip files whose first lines say they're generated

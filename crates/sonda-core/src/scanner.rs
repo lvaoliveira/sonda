@@ -667,9 +667,9 @@ fn scan_files(
     );
     // `paths` is sorted and rayon's collect keeps input order, so `files` is too.
     for f in &mut files {
-        if f.has_syntax_errors {
+        if let Some((line, _)) = f.syntax_error_at {
             warnings.push(format!(
-                "{}: contains syntax errors; results may be incomplete",
+                "{}: contains syntax errors (the first at line {line}); results may be incomplete",
                 f.path
             ));
         }
@@ -993,6 +993,15 @@ fn declares_latin1(bytes: &[u8]) -> bool {
     })
 }
 
+/// A C0 control character no source file has a use for: an escape (ANSI
+/// colors in a terminal transcript saved as `.rs`, where every rule then
+/// fires on the garbage) or another byte below space. Tab, line feed,
+/// vertical tab, form feed and carriage return are whitespace; NUL stays,
+/// since a string literal can hold one.
+fn is_control_character(c: char) -> bool {
+    matches!(c, '\u{1}'..='\u{8}' | '\u{e}'..='\u{1f}')
+}
+
 /// A carriage return not followed by a line feed ends a line too, as in
 /// old Mac files: SonarQube counts it as one, and the parsers would read the
 /// whole file as one line. It becomes a line feed, the same length, so
@@ -1040,6 +1049,11 @@ fn load_source(c: &Candidate, max_bytes: u64, scan: &ScanConfig) -> Result<Loade
         .ok_or_else(|| format!("{rel}: skipped, larger than {max_kb} KB"))?;
     let src =
         decode_source(rel, bytes).ok_or_else(|| format!("{rel}: skipped, not valid UTF-8"))?;
+    if src.chars().any(is_control_character) {
+        return Err(format!(
+            "{rel}: skipped, contains control characters (binary, or terminal output saved as text)"
+        ));
+    }
     let sha256 = Digest(sha2::Sha256::digest(src.as_bytes()).into());
     let src = lone_cr_as_newline(src);
     let (src, template) = if rel.ends_with(".vue") {
@@ -1394,7 +1408,46 @@ mod tests {
             .filter(|i| i.rule.starts_with("js/unused"))
             .map(|i| (i.rule, i.line))
             .collect();
-        assert_eq!(flagged, [("js/unused-import", 8)], "{:?}", r.files[0].issues);
+        assert_eq!(
+            flagged,
+            [("js/unused-import", 8)],
+            "{:?}",
+            r.files[0].issues
+        );
+    }
+
+    /// Terminal output saved under a source extension is not source: valid
+    /// UTF-8, full of escapes, and every statement-level rule fires on it.
+    #[test]
+    fn files_with_control_characters_are_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("output.rs"),
+            "\u{1b}[38;2;249;38;114muse\u{1b}[0m std::io;\n\u{1b}[0mfn main() {}\n",
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("ok.rs"), "fn main() {\n\tlet _x = 1;\n}\n").unwrap();
+        let cfg = Config::default();
+        let rules = RuleSet::new(&cfg.rules).unwrap();
+        let opts = ScanOptions {
+            root: dir.path().to_path_buf(),
+            new_code_ref: None,
+            coverage: vec![],
+            isolation: Isolation::InProcess,
+            jobs: None,
+            advisories: None,
+            baseline: Default::default(),
+            cache: None,
+        };
+        let r = scan(&opts, &cfg, &rules).unwrap();
+        let paths: Vec<_> = r.files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, ["ok.rs"]);
+        assert_eq!(r.warnings.len(), 1, "{:?}", r.warnings);
+        assert!(
+            r.warnings[0].starts_with("output.rs: skipped, contains control characters"),
+            "{:?}",
+            r.warnings
+        );
     }
 
     /// What `sonda upload` hashes again: the decoded text, before the

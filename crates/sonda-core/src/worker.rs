@@ -257,7 +257,10 @@ fn encode_response(result: &Result<FileAnalysis, FileError>) -> Vec<u8> {
         e.str(k);
         e.str(v);
     }
-    e.u8(u8::from(a.has_syntax_errors));
+    e.u8(u8::from(a.syntax_error_at.is_some()));
+    let (line, column) = a.syntax_error_at.unwrap_or((0, 0));
+    e.usize(line);
+    e.usize(column);
     e.u8(u8::from(a.semantic_incomplete));
     e.digest(&a.sha256);
     e.0
@@ -358,6 +361,8 @@ fn decode_response(
         _ => Err("invalid flag".to_string()),
     };
     let has_syntax_errors = flag(d.u8()?)?;
+    let syntax_error_at = (d.usize()?, d.usize()?);
+    let syntax_error_at = has_syntax_errors.then_some(syntax_error_at);
     let semantic_incomplete = flag(d.u8()?)?;
     let sha256 = d.digest()?;
     d.finish()?;
@@ -369,7 +374,7 @@ fn decode_response(
         code_lines,
         tokens,
         facts,
-        has_syntax_errors,
+        syntax_error_at,
         semantic_incomplete,
         sha256,
     };
@@ -983,6 +988,8 @@ mod tests {
         e.usize(0);
         e.usize(0); // facts
         e.u8(0); // syntax errors
+        e.usize(0);
+        e.usize(0);
         e.u8(0); // semantic analysis incomplete
         e.digest(&Digest([0; 32]));
         assert!(

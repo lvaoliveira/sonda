@@ -26,7 +26,11 @@ pub(crate) struct FileAnalysis {
     /// 1-based numbers of lines holding code (not just comments or blanks), ascending.
     pub(crate) code_lines: Vec<usize>,
     pub(crate) tokens: Vec<Token>,
-    pub(crate) has_syntax_errors: bool,
+    /// Where the parser first lost the thread (line and column, 1-based),
+    /// if it did. The rules still ran on the whole tree: the grammars are
+    /// stricter than compilers about some valid code (C++ macros, Java
+    /// constructor bodies), and the rules read it correctly anyway.
+    pub(crate) syntax_error_at: Option<(usize, usize)>,
     /// Small (kind, value) facts for rules that look across files, such as
     /// the package a Java file declares. Empty for other languages.
     pub(crate) facts: Vec<(String, String)>,
@@ -84,6 +88,7 @@ pub(crate) fn analyze(
         return Err(FileError::ParseTimeout);
     };
     let root = tree.root_node();
+    let syntax_error_at = first_syntax_error(root).map(|p| (p.row + 1, p.column + 1));
     let ctx = Ctx {
         path,
         src,
@@ -191,7 +196,7 @@ pub(crate) fn analyze(
         metrics,
         code_lines: scan.code_lines,
         tokens: scan.tokens,
-        has_syntax_errors: root.has_error(),
+        syntax_error_at,
         facts: match lang {
             Lang::CSharp => cs_facts(&ctx, root, deadline),
             Lang::Cpp => cpp_facts(&ctx, root, deadline, rules),
@@ -208,6 +213,33 @@ pub(crate) fn analyze(
         semantic_incomplete,
         sha256: Digest(sha2::Sha256::digest(src.as_bytes()).into()),
     })
+}
+
+/// Where the first `ERROR` or `MISSING` node in `root` starts, if the parse
+/// had one. Iterative, so a deep tree can't overflow the stack; subtrees
+/// without an error are not entered.
+fn first_syntax_error(root: Node) -> Option<tree_sitter::Point> {
+    if !root.has_error() {
+        return None;
+    }
+    let mut first: Option<tree_sitter::Point> = None;
+    let mut stack = vec![root];
+    while let Some(n) = stack.pop() {
+        if !n.has_error() {
+            continue;
+        }
+        if n.is_error() || n.is_missing() {
+            let at = n.start_position();
+            if first.is_none_or(|f| at < f) {
+                first = Some(at);
+            }
+            continue;
+        }
+        let mut cursor = n.walk();
+        let children: Vec<Node> = n.children(&mut cursor).collect();
+        stack.extend(children.into_iter().rev());
+    }
+    first
 }
 
 /// Gives each issue an identity that survives re-scans: a hash of the rule,
@@ -6200,7 +6232,7 @@ pub(crate) mod tests {
             far_deadline(),
         )
         .unwrap();
-        assert!(!a.has_syntax_errors);
+        assert!(a.syntax_error_at.is_none());
         let found: Vec<_> = a.issues.iter().map(|i| (i.rule, i.line)).collect();
         assert!(
             !found.iter().any(|(r, _)| *r == "py/undefined-name"),
@@ -6618,5 +6650,41 @@ pub(crate) mod tests {
             two,
             fingerprints_of("t", "eval(x);\nconst y = 2;\neval(x);\n")
         );
+    }
+
+    /// A file that did not parse says where the parser lost the thread, so
+    /// the warning can, and one that parsed says nothing.
+    #[test]
+    fn the_first_syntax_error_is_located() {
+        let cfg = Config::default();
+        let rules = RuleSet::new(&cfg.rules).unwrap();
+        let src = "x = 1\ndef f(:\n    pass\n";
+        let a = analyze(
+            "t.py",
+            Lang::Python,
+            src,
+            None,
+            &rules,
+            &cfg,
+            far_deadline(),
+        )
+        .unwrap();
+        assert_eq!(
+            a.syntax_error_at.map(|(l, _)| l),
+            Some(2),
+            "{:?}",
+            a.syntax_error_at
+        );
+        let clean = analyze(
+            "t.py",
+            Lang::Python,
+            "x = 1\n",
+            None,
+            &rules,
+            &cfg,
+            far_deadline(),
+        )
+        .unwrap();
+        assert_eq!(clean.syntax_error_at, None);
     }
 }
