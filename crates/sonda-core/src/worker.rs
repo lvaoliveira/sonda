@@ -791,6 +791,58 @@ mod tests {
     }
 
     #[test]
+    fn a_worker_reports_its_sandbox_then_answers_each_request() {
+        let files = [
+            ("a.js", Lang::JavaScript, "eval(x);\n"),
+            ("b.py", Lang::Python, "x = 1\n"),
+        ];
+        let mut input = Vec::new();
+        write_frame(&mut input, &serde_json::to_vec(&*CONFIG).unwrap()).unwrap();
+        for (path, lang, src) in files {
+            let request = encode_request(path, lang, Duration::from_secs(5), src);
+            write_frame(&mut input, &request).unwrap();
+        }
+        let mut output = Vec::new();
+        serve(input.as_slice(), &mut output, SandboxMode::Off).unwrap();
+
+        let mut frames = output.as_slice();
+        let ready = read_frame(&mut frames, 1 << 20).unwrap().unwrap();
+        assert!(matches!(decode_ready(&ready), Ok(Status::Off)));
+        let mut answers = Vec::new();
+        for (path, lang, _) in files {
+            let frame = read_frame(&mut frames, 1 << 24).unwrap().unwrap();
+            answers.push(decode_response(&frame, path, lang).unwrap().unwrap());
+        }
+        assert_eq!(read_frame(&mut frames, 1 << 24).unwrap(), None);
+        assert!(answers[0].issues.iter().any(|i| i.rule == "js/no-eval"));
+        assert!(answers[1].issues.is_empty());
+    }
+
+    #[test]
+    fn a_worker_with_no_input_ends_without_answering() {
+        let mut output = Vec::new();
+        serve(&b""[..], &mut output, SandboxMode::Off).unwrap();
+        assert!(output.is_empty());
+    }
+
+    #[test]
+    fn a_worker_refuses_a_config_it_cannot_read() {
+        let mut input = Vec::new();
+        write_frame(&mut input, b"not json").unwrap();
+        let err = serve(input.as_slice(), Vec::new(), SandboxMode::Off).unwrap_err();
+        assert!(err.to_string().contains("worker config"), "{err}");
+    }
+
+    #[test]
+    fn a_worker_refuses_a_request_it_cannot_decode() {
+        let mut input = Vec::new();
+        write_frame(&mut input, &serde_json::to_vec(&*CONFIG).unwrap()).unwrap();
+        write_frame(&mut input, b"\xff").unwrap();
+        let err = serve(input.as_slice(), Vec::new(), SandboxMode::Off).unwrap_err();
+        assert!(err.to_string().contains("worker request"), "{err}");
+    }
+
+    #[test]
     fn oversized_frames_are_refused_before_allocating() {
         let huge = u64::MAX.to_le_bytes();
         let err = read_frame(&mut huge.as_slice(), 1024).unwrap_err();
