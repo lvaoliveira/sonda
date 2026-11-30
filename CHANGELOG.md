@@ -32,6 +32,9 @@ results**.
 
 ### Added
 
+- `js/xss` (ADR-0027): a request's value reaching what an Express, Fastify or Koa response
+  sends as HTML (`res.send`, `write`, `end`), within a file and across files. A response typed
+  as JSON or text, `res.json` and `res.render` aren't sinks.
 - The web app says when a newer sonda is out, with links to its release notes and the
   upgrade steps; dismissed, it stays hidden until a later release. The server asks
   GitHub for the latest release at startup and daily ([ADR-0035](docs/adr/0035-update-check.md)),
