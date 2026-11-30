@@ -116,9 +116,7 @@ fn matching_open_angle(bytes: &[u8], close: usize) -> Option<usize> {
             b'`' => return None,
             quote @ (b'\'' | b'"') => {
                 // Back to the opening quote, on this line.
-                let Some(open) = bytes[..i].iter().rposition(|&b| b == quote || b == b'\n') else {
-                    return None;
-                };
+                let open = bytes[..i].iter().rposition(|&b| b == quote || b == b'\n')?;
                 if bytes[open] != quote {
                     return None;
                 }
