@@ -634,6 +634,25 @@ pub(super) static RULES: &[Rule] = &[
         }),
     },
     Rule {
+        id: "py/xss",
+        name: "Responses should not include a request's values unescaped",
+        description: "A value from the request that a response sends as a page runs as script in the reader's browser: it can read the page, the cookies it can see and act as the user. A Flask view's returned string, `HttpResponse` and `HTMLResponse` send text as HTML. Escape the value with `html.escape` or `markupsafe.escape`, send JSON, or render it with a template engine that escapes. The issue shows the path the value took (ADR-0027).",
+        message: "Escape this value for HTML before sending it.",
+        category: Vulnerability,
+        severity: Blocker,
+        effort_minutes: 20,
+        sonar: &[],
+        check: Check::Taint {
+            langs: PYTHON,
+            find: xss,
+        },
+        example: Some(Example {
+            lang: Lang::Python,
+            bad: "from flask import Flask, request\napp = Flask(__name__)\n@app.route('/hello')\ndef hello():\n    return '<h1>Hello ' + request.args['name'] + '</h1>'\n",
+            good: "from flask import Flask, request\nfrom markupsafe import escape\napp = Flask(__name__)\n@app.route('/hello')\ndef hello():\n    return '<h1>Hello ' + escape(request.args['name']) + '</h1>'\n",
+        }),
+    },
+    Rule {
         id: "py/ssrf",
         name: "Server-side requests should not go to a URL from the request",
         description: "A request the server makes to a URL its caller chose can reach what only the server can: internal services, cloud metadata endpoints, the local network. Fix the host, and put only the request's values in the path or query. The issue shows the path the value took (ADR-0027).",
@@ -1310,3 +1329,4 @@ taint_rule_fn!(py_taint, ssrf, Ssrf);
 taint_rule_fn!(py_taint, code_injection, Code);
 taint_rule_fn!(py_taint, xpath_injection, XPath);
 taint_rule_fn!(py_taint, ldap_injection, Ldap);
+taint_rule_fn!(py_taint, xss, Html);

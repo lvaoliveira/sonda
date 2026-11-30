@@ -85,6 +85,7 @@ pub(crate) static STANDARDS: &[(&str, &[u16], &[Owasp])] = &[
     ("py/code-injection", &[94, 95], &[A03]),
     ("py/xpath-injection", &[643], &[A03]),
     ("py/ldap-injection", &[90], &[A03]),
+    ("py/xss", &[79], &[A03]),
     ("rs/sql-injection", &[89, 943], &[A03]),
     ("rs/command-injection", &[78, 88], &[A03]),
     ("rs/path-injection", &[22], &[A01]),

@@ -103,8 +103,18 @@
   `ruby/command-injection`, `ruby/path-injection`, `ruby/open-redirect`,
   `ruby/ssrf`, `ruby/code-injection` and `ruby/xss`, from `params`, `cookies`
   and `request`, through the methods of the file and, by their class and its
-  parents, across files. Cross-site scripting is built for PHP, Ruby and
-  JavaScript and TypeScript: `js/xss` follows a request's value into what an
+  parents, across files. Cross-site scripting is built for PHP, Ruby,
+  Python and JavaScript and TypeScript: `py/xss` follows a request's value
+  into a Flask view's returned string (built here: concatenated, formatted or
+  interpolated; a bare name or a dict, which is JSON, isn't judged) and
+  Django's `HttpResponse` and FastAPI's and Starlette's `HTMLResponse`, and
+  Flask's `Response` and `make_response`, unless the response is typed other
+  than HTML (`content_type`, `mimetype`); `html.escape` and `urllib.parse.quote`
+  clear it. `mark_safe` and `Markup` aren't sinks: they mark a value for a
+  template, which decides whether it's sent, and on Django they reported its
+  admin-controlled flatpages. On Django, Flask, Saleor, Airflow, Indico, PyGoat
+  and Vulnerable-Flask-App it reports one finding, a JSON body sent as
+  `text/html` by Flask's default. `js/xss` follows a request's value into what an
   Express, Fastify or Koa response sends (`res.send`, `write` and `end`, also
   after `res.status(..)` and the other methods that return the response). It
   leaves out a response given a type other than HTML anywhere in its function

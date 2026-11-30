@@ -380,6 +380,37 @@ const MODULE_SINKS: &[(&str, &[&str], SinkKind, Args)] = &[
         Args::FirstTwo,
     ),
     ("flask", &["send_file"], SinkKind::Path, Args::First),
+    // A response built from a string is HTML unless it says otherwise.
+    (
+        "django.http",
+        &[
+            "HttpResponse",
+            "HttpResponseBadRequest",
+            "HttpResponseNotFound",
+            "HttpResponseForbidden",
+            "HttpResponseServerError",
+        ],
+        SinkKind::Html,
+        Args::First,
+    ),
+    (
+        "flask",
+        &["make_response", "Response"],
+        SinkKind::Html,
+        Args::First,
+    ),
+    (
+        "starlette.responses",
+        &["HTMLResponse"],
+        SinkKind::Html,
+        Args::First,
+    ),
+    (
+        "fastapi.responses",
+        &["HTMLResponse"],
+        SinkKind::Html,
+        Args::First,
+    ),
     ("flask", &["redirect"], SinkKind::Redirect, Args::First),
     (
         "django.shortcuts",
@@ -635,7 +666,8 @@ fn might_have_sinks(src: &[u8], kind: SinkKind) -> bool {
         SinkKind::Code => &[b"eval(", b"exec("],
         SinkKind::XPath => &[b"xpath", b"XPath"],
         SinkKind::Ldap => &[b"ldap"],
-        SinkKind::Format | SinkKind::Html => &[],
+        SinkKind::Html => &[b"HttpResponse", b"make_response", b"Response", b"flask"],
+        SinkKind::Format => &[],
     };
     words.iter().any(|w| has(w))
 }
@@ -690,6 +722,8 @@ struct Cx<'a, 't> {
     initial: State<'t>,
     writes: Vec<Write<'t>>,
     calls: Vec<Node<'t>>,
+    /// Flask views, whose returned strings are the response (for HTML).
+    flask_views: Vec<usize>,
     fn_index: HashMap<usize, usize>,
     summaries: RefCell<HashMap<usize, Rc<FnSummary<'t>>>>,
     busy: RefCell<HashSet<usize>>,
@@ -725,6 +759,7 @@ impl<'a, 't> Cx<'a, 't> {
             initial: State::default(),
             writes: Vec::new(),
             calls: Vec::new(),
+            flask_views: Vec::new(),
             fn_index: m
                 .functions
                 .iter()
@@ -962,6 +997,9 @@ impl<'a, 't> Cx<'a, 't> {
             .unwrap_or_default();
         let request_at = self.mark_requests(i, &nodes);
         let route = self.route_of(f);
+        if route.is_some() && self.kind == SinkKind::Html && self.imports_module("flask") {
+            self.flask_views.push(i);
+        }
         // A route's parameters, and a Django view's after its request.
         let first_value = match (&route, request_at) {
             (Some(_), _) => 0,
@@ -1455,12 +1493,15 @@ impl<'a, 't> Cx<'a, 't> {
                 module == "urllib.parse" && name.starts_with("quote")
             }
             SinkKind::Command => module == "shlex" && name == "quote",
+            SinkKind::Html => {
+                (module == "html" && name == "escape")
+                    || (module == "urllib.parse" && name.starts_with("quote"))
+            }
             SinkKind::Code
             | SinkKind::Sql
             | SinkKind::XPath
             | SinkKind::Ldap
-            | SinkKind::Format
-            | SinkKind::Html => false,
+            | SinkKind::Format => false,
         };
         let propagates =
             PROPAGATING_MODULES.contains(&module) || (module == "os" && name == "fspath");
@@ -1575,6 +1616,9 @@ impl<'a, 't> Cx<'a, 't> {
     /// functions.
     fn reached(&self, scope: Option<Node>, state: &State<'t>) -> Vec<Reach<'t>> {
         let mut out = Vec::new();
+        if scope.is_none() {
+            self.returned_reached(state, &mut out);
+        }
         for &call in self.calls_in(scope) {
             if let Some((name, args)) = self.sink(call) {
                 out.extend(self.sink_reached(call, &name, args, state));
@@ -1587,6 +1631,41 @@ impl<'a, 't> Cx<'a, 't> {
             }
         }
         out
+    }
+
+    /// A Flask view's returned string is the response, sent as HTML: one
+    /// built from a request's value (`return "Hi " + name`). A bare name or
+    /// a dict isn't judged: a dict is JSON.
+    fn returned_reached(&self, state: &State<'t>, out: &mut Vec<Reach<'t>>) {
+        for &i in &self.flask_views {
+            let f = self.m.functions[i].node;
+            for r in return_values(f, &self.fn_index) {
+                let value = match r.kind() {
+                    "tuple" | "expression_list" => r.named_child(0).unwrap_or(r),
+                    _ => r,
+                };
+                if !self.builds_text(value) {
+                    continue;
+                }
+                if let Some(mut path) = self.taint(value, state, 0) {
+                    path.push(Step {
+                        node: value,
+                        message: "returned as the response".to_string(),
+                    });
+                    out.push(reach_sink(path, value, false));
+                }
+            }
+        }
+    }
+
+    /// Text built here: a string with a value in it, a concatenation, a
+    /// `%` or a `.format`.
+    fn builds_text(&self, n: Node<'t>) -> bool {
+        match n.kind() {
+            "string" | "concatenated_string" | "binary_operator" => true,
+            "call" => method(n).is_some_and(|(_, name)| self.text(name) == "format"),
+            _ => false,
+        }
     }
 
     /// The calls inside `scope`, or every call.
@@ -2121,6 +2200,9 @@ impl<'a, 't> Cx<'a, 't> {
             if self.kind == SinkKind::Ssrf && args.is_empty() {
                 args.extend(self.keyword_arg(call, "url"));
             }
+            if self.kind == SinkKind::Html {
+                args = self.html_args(call, args)?;
+            }
             return Some((name, args));
         }
         if self.kind == SinkKind::Sql
@@ -2130,6 +2212,27 @@ impl<'a, 't> Cx<'a, 't> {
             return Some((name, pick_args(positional, Args::First)));
         }
         None
+    }
+
+    /// An HTML response's body, unless it is typed other than HTML
+    /// (`HttpResponse(x, content_type="application/json")`): the argument,
+    /// or the keyword that names it.
+    fn html_args(&self, call: Node<'t>, mut args: Vec<Node<'t>>) -> Option<Vec<Node<'t>>> {
+        let typed = ["content_type", "mimetype"]
+            .iter()
+            .filter_map(|k| self.keyword_arg(call, k))
+            .any(|t| !self.text(t).to_ascii_lowercase().contains("html"));
+        if typed {
+            return None;
+        }
+        if args.is_empty() {
+            args.extend(
+                ["content", "response", "body"]
+                    .iter()
+                    .find_map(|k| self.keyword_arg(call, k)),
+            );
+        }
+        Some(args)
     }
 
     /// `subprocess.run([prog, arg])`: without a shell, only the program is
@@ -3027,6 +3130,69 @@ mod tests {
     const REDIRECT: &str = "py/open-redirect";
     const SSRF: &str = "py/ssrf";
     const CODE: &str = "py/code-injection";
+    const XSS: &str = "py/xss";
+
+    #[test]
+    fn xss_follows_a_request_value_into_a_flask_response() {
+        for body in [
+            "return '<h1>Hello ' + request.args['name'] + '</h1>'",
+            "return f\"<p>{request.args.get('q')}</p>\"",
+            "return '<p>%s</p>' % request.form['q']",
+            "return '<p>{}</p>'.format(request.args['q']), 200",
+            "return make_response('Hi ' + request.args['n'])",
+            "return Response('Hi ' + request.args['n'])",
+            "return Response('Hi ' + request.args['n'], mimetype='text/html')",
+        ] {
+            let src = route("from flask import make_response, Response", body);
+            assert_eq!(py(XSS, &src).len(), 1, "{body}");
+        }
+        for body in [
+            "return '<h1>Hello</h1>'",
+            "return '<p>' + str(escape(request.args['q'])) + '</p>'",
+            "return '<p>' + html.escape(request.args['q']) + '</p>'",
+            "return '<p>' + quote(request.args['q']) + '</p>'",
+            "return jsonify(name=request.args['n'])",
+            "return {'name': request.args['n']}",
+            "data = request.get_json()\nreturn data",
+            "return render_template('a.html', n=request.args['n'])",
+            "return Response('x' + request.args['n'], mimetype='application/json')",
+            "return Response('x' + request.args['n'], content_type='text/plain')",
+            "return redirect('/x/' + request.args['n'])",
+            "return str(int(request.args['n']))",
+        ] {
+            let head = "import html\nfrom urllib.parse import quote\nfrom markupsafe import escape\nfrom flask import jsonify, render_template, Response";
+            assert!(py(XSS, &route(head, body)).is_empty(), "{body}");
+        }
+    }
+
+    #[test]
+    fn xss_follows_a_request_value_into_a_django_or_starlette_response() {
+        let django = "from django.http import HttpResponse\nfrom django.utils.safestring import mark_safe\n\
+                      def view(request):\n    {}\n";
+        for body in [
+            "return HttpResponse('Hi ' + request.GET['n'])",
+            "return HttpResponse(content='Hi ' + request.GET['n'])",
+            "name = request.GET.get('n')\n    return HttpResponse(f'<p>{name}</p>')",
+        ] {
+            assert_eq!(py(XSS, &django.replace("{}", body)).len(), 1, "{body}");
+        }
+        for body in [
+            "return HttpResponse('Hi ' + request.GET['n'], content_type='application/json')",
+            "return HttpResponse('Hi')",
+            "return HttpResponse(escape(request.GET['n']))",
+            // Marking safe isn't sending: the page it's rendered in decides.
+            "return render(request, 'a.html', {'n': mark_safe(request.GET['n'])})",
+        ] {
+            assert!(py(XSS, &django.replace("{}", body)).is_empty(), "{body}");
+        }
+        let fastapi = "from fastapi import FastAPI\nfrom fastapi.responses import HTMLResponse\n\
+                       app = FastAPI()\n@app.get('/h')\ndef h(name: str):\n    return HTMLResponse('<p>' + name + '</p>')\n";
+        assert_eq!(py(XSS, fastapi).len(), 1);
+        // FastAPI's own return value is JSON, not a page.
+        let json = "from fastapi import FastAPI\napp = FastAPI()\n@app.get('/h')\n\
+                    def h(name: str):\n    return '<p>' + name + '</p>'\n";
+        assert!(py(XSS, json).is_empty());
+    }
 
     #[test]
     fn a_request_value_formatted_into_sql_is_reported_with_its_path() {
