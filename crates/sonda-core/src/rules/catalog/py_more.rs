@@ -477,7 +477,7 @@ pub(super) static RULES: &[Rule] = &[
         example: Some(Example {
             lang: Lang::Python,
             bad: "x = 'a' + 1\n",
-            good: "x = 'a' + str(1)\n",
+            good: "x = 'a' + str(1)\nfrom pathlib import Path\np = Path(__file__).parent / 'data'\nq = 'etc' / Path('hosts')\n",
         }),
     },
     Rule {
@@ -2333,7 +2333,14 @@ fn operands_of_different_kinds(binary: Node, src: &[u8]) -> bool {
                 || (lk == "list" && number(rk))
                 || (number(lk) && rk == "list")
         }
-        b"-" | b"/" => plain_string(left) || plain_string(right),
+        b"-" => plain_string(left) || plain_string(right),
+        // `pathlib` joins with `/`: `Path(__file__).parent / "data"` and
+        // `"etc" / Path("hosts")` are both fine, and nothing in a file says
+        // which names are paths. Only two literals are certainly wrong.
+        b"/" => {
+            (plain_string(left) && (plain_string(right) || number(rk)))
+                || (number(lk) && plain_string(right))
+        }
         b"*" => plain_string(left) && plain_string(right),
         _ => false,
     }
