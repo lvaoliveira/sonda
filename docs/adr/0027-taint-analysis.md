@@ -103,8 +103,19 @@
   `ruby/command-injection`, `ruby/path-injection`, `ruby/open-redirect`,
   `ruby/ssrf`, `ruby/code-injection` and `ruby/xss`, from `params`, `cookies`
   and `request`, through the methods of the file and, by their class and its
-  parents, across files. Cross-site scripting is built for PHP, Ruby,
-  Python and JavaScript and TypeScript: `py/xss` follows a request's value
+  parents, across files. Cross-site scripting is built for PHP, Ruby, C#,
+  Python and JavaScript and TypeScript: `cs/xss` follows a request's value
+  into `Content(x, "text/html")` (a `Content(x)` is text), `Results.Content`
+  and `Results.Text` with an HTML type, and `Response.WriteAsync(x)` in a
+  method that sets no other content type; `WebUtility.HtmlEncode`,
+  `HtmlEncoder.Encode`, `Uri.EscapeDataString` and a `Replace` that writes an
+  entity clear it. `Html.Raw` and `HtmlString` aren't sinks, as `mark_safe`
+  isn't. A middleware's `app.Run(context => ...)` isn't a handler, so its
+  `context.Request` values aren't followed: ASP.NET Core's own samples have
+  two such reflections it misses. On nopCommerce, Jellyfin, Bitwarden's
+  server, eShop, Umbraco, Orchard Core, BTCPay Server and ASP.NET Core it
+  reports nothing, the one `Content(.., "text/html")` outside a sample
+  (nopCommerce's punch-out) taking its text from a document it parsed. `py/xss` follows a request's value
   into a Flask view's returned string (built here: concatenated, formatted or
   interpolated; a bare name or a dict, which is JSON, isn't judged) and
   Django's `HttpResponse` and FastAPI's and Starlette's `HTMLResponse`, and

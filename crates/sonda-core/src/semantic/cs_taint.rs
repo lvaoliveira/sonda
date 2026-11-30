@@ -1866,31 +1866,9 @@ fn table_sink<'t>(
                     })
                     .flatten()
             };
-            // `Response.WriteAsync(html)`, which an extension method's
-            // lookup doesn't always resolve inside a controller.
-            let written = || {
-                (kind == SinkKind::Html
-                    && name == "WriteAsync"
-                    && function.kind() == "member_access_expression"
-                    && function.child_by_field_name("expression").is_some_and(|r| {
-                        infer.type_of(r).map_or_else(
-                            || {
-                                let t = infer.text_of(r);
-                                t == "Response" || t.ends_with(".Response")
-                            },
-                            |t| t.is("Microsoft.AspNetCore.Http.HttpResponse"),
-                        )
-                    }))
-                .then(|| {
-                    METHOD_SINKS
-                        .iter()
-                        .find(|s| s.kind == kind && s.methods.contains(&"WriteAsync"))
-                })
-                .flatten()
-            };
             let spec = resolved
                 .or_else(response)
-                .or_else(written)
+                .or_else(|| written_sink(infer, kind, name, function))
                 .or_else(inherited)?;
             if kind == SinkKind::Html && !sends_html(infer, n, name, &all) {
                 return None;
@@ -1940,6 +1918,38 @@ fn table_sink<'t>(
         }
         _ => None,
     }
+}
+
+/// `Response.WriteAsync(html)`, which an extension method's lookup doesn't
+/// always resolve inside a controller: the sink, by the receiver's type or,
+/// when that is unknown, its name.
+fn written_sink(
+    infer: &Infer<'_, '_>,
+    kind: SinkKind,
+    name: &str,
+    function: Node,
+) -> Option<&'static MethodSink> {
+    if kind != SinkKind::Html
+        || name != "WriteAsync"
+        || function.kind() != "member_access_expression"
+    {
+        return None;
+    }
+    let receiver = function.child_by_field_name("expression")?;
+    let response = match infer.type_of(receiver) {
+        Some(t) => t.is("Microsoft.AspNetCore.Http.HttpResponse"),
+        None => {
+            let t = infer.text_of(receiver);
+            t == "Response" || t.ends_with(".Response")
+        }
+    };
+    response
+        .then(|| {
+            METHOD_SINKS
+                .iter()
+                .find(|s| s.kind == kind && s.methods.contains(&"WriteAsync"))
+        })
+        .flatten()
 }
 
 /// Whether a response call sends HTML: `Content(x, "text/html")`, or a
