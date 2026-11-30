@@ -526,6 +526,7 @@ dependencies = [
  "flate2",
  "ignore",
  "rayon",
+ "regex-syntax",
  "rustix",
  "seccompiler",
  "serde",
