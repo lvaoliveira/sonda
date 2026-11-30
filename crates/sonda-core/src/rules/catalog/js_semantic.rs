@@ -718,7 +718,7 @@ mod tests {
         let mut cfg = Config::default();
         cfg.rules.enabled = vec![rule.into()];
         let rules = RuleSet::new(&cfg.rules).unwrap();
-        let file = analyze(path, lang, src, &rules, &cfg, far_deadline()).unwrap();
+        let file = analyze(path, lang, src, None, &rules, &cfg, far_deadline()).unwrap();
         file.issues
             .iter()
             .filter(|i| i.rule == rule)

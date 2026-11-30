@@ -491,7 +491,7 @@ fn analyze_all(
                 let Ok(loaded) = load(c) else {
                     return (None, None);
                 };
-                let key = cache.key(&c.rel, c.lang, &loaded.text);
+                let key = cache.key(&c.rel, c.lang, &loaded.text, loaded.template.as_deref());
                 let hit = cache.get(&key, &c.rel, c.lang, rules);
                 (Some(key), hit)
             })
@@ -563,16 +563,24 @@ fn analyze_files(
                     .map(|c| {
                         let loaded = load(c)?;
                         let deadline = Instant::now() + timeout;
-                        analysis::analyze(&c.rel, c.lang, &loaded.text, rules, cfg, deadline)
-                            .map(|f| loaded.stamp(f))
-                            .map_err(|e| format!("{}: skipped, {e}", c.rel))
+                        analysis::analyze(
+                            &c.rel,
+                            c.lang,
+                            &loaded.text,
+                            loaded.template.as_deref(),
+                            rules,
+                            cfg,
+                            deadline,
+                        )
+                        .map(|f| loaded.stamp(f))
+                        .map_err(|e| format!("{}: skipped, {e}", c.rel))
                     })
                     .collect()
             }))
         }
         Isolation::Workers { program, sandbox } => {
             WorkerPool::new(program, cfg, timeout, opts.jobs, *sandbox)?.run(paths, |c| {
-                load(c).map(|l| (c.rel.as_str(), c.lang, l.text, l.sha256))
+                load(c).map(|l| (c.rel.as_str(), c.lang, l.text, l.template, l.sha256))
             })
         }
     }
@@ -1008,6 +1016,9 @@ fn lone_cr_as_newline(src: String) -> String {
 pub(crate) struct Loaded {
     pub(crate) text: String,
     pub(crate) sha256: Sha256,
+    /// A Vue component's text outside its `<script>` blocks (the template),
+    /// which uses the script's bindings without the script saying so.
+    pub(crate) template: Option<String>,
 }
 
 impl Loaded {
@@ -1031,10 +1042,11 @@ fn load_source(c: &Candidate, max_bytes: u64, scan: &ScanConfig) -> Result<Loade
         decode_source(rel, bytes).ok_or_else(|| format!("{rel}: skipped, not valid UTF-8"))?;
     let sha256 = Digest(sha2::Sha256::digest(src.as_bytes()).into());
     let src = lone_cr_as_newline(src);
-    let src = if rel.ends_with(".vue") {
-        vue_script_only(&src)
+    let (src, template) = if rel.ends_with(".vue") {
+        let parts = vue_parts(&src);
+        (parts.script, Some(parts.template))
     } else {
-        src
+        (src, None)
     };
     if scan.skip_minified && JS_TS.contains(&c.lang) && looks_minified(&src) {
         return Err(format!(
@@ -1053,7 +1065,11 @@ fn load_source(c: &Candidate, max_bytes: u64, scan: &ScanConfig) -> Result<Loade
             "{rel}: skipped, says it's generated (\"{marker}\"; scan.skip_generated = false analyzes it)"
         ));
     }
-    Ok(Loaded { text: src, sha256 })
+    Ok(Loaded {
+        text: src,
+        sha256,
+        template,
+    })
 }
 
 /// Each `package.json`'s directory and every package name it declares (all
@@ -1087,10 +1103,23 @@ fn load_manifests(files: &[DependencyFile], cfg: &Config) -> Vec<(String, Vec<St
         .collect()
 }
 
+/// A Vue single-file component in two parts: its `<script>` blocks, and
+/// everything else (the template, styles). In each, the other part is
+/// blanked: bytes become spaces, line breaks stay, so every line and column
+/// is where the editor shows it.
+struct VueParts {
+    script: String,
+    template: String,
+}
+
 /// A Vue single-file component with everything outside its `<script>`
-/// blocks blanked: bytes become spaces, line breaks stay, so every line and
-/// column of the script is where the editor shows it.
+/// blocks blanked.
+#[cfg(test)]
 fn vue_script_only(src: &str) -> String {
+    vue_parts(src).script
+}
+
+fn vue_parts(src: &str) -> VueParts {
     let lower = src.to_ascii_lowercase();
     let mut keep = vec![false; src.len()];
     let mut at = 0;
@@ -1112,15 +1141,21 @@ fn vue_script_only(src: &str) -> String {
         keep[start..start + close].fill(true);
         at = start + close;
     }
-    src.char_indices()
-        .map(|(i, c)| {
-            if keep[i] || c == '\n' || c == '\r' {
-                c.to_string()
-            } else {
-                " ".repeat(c.len_utf8())
-            }
-        })
-        .collect()
+    let only = |kept: bool| -> String {
+        src.char_indices()
+            .map(|(i, c)| {
+                if keep[i] == kept || c == '\n' || c == '\r' {
+                    c.to_string()
+                } else {
+                    " ".repeat(c.len_utf8())
+                }
+            })
+            .collect()
+    };
+    VueParts {
+        script: only(true),
+        template: only(false),
+    }
 }
 
 /// The average line length above which a file counts as minified, as
@@ -1327,6 +1362,39 @@ mod tests {
         assert_eq!(out.lines().nth(4), Some("const a = 1;"));
         assert!(out.lines().take(4).all(|l| l.trim().is_empty()));
         assert!(!out.contains("template") && !out.contains("style"));
+    }
+
+    /// A component's template uses the script's bindings: an import only the
+    /// template names (as `<v-list-item>` for `VListItem`) is not unused,
+    /// and neither is a top-level `const` it interpolates.
+    #[test]
+    fn a_vue_templates_uses_count_as_reads_of_the_scripts_bindings() {
+        let dir = tempfile::tempdir().unwrap();
+        let sfc = "<template>\n  <v-list-item v-if=\"shown\">{{ count }}</v-list-item>\n  <Spinner />\n</template>\n\
+                   <script setup lang=\"ts\">\nimport VListItem from './v-list-item.vue';\n\
+                   import Spinner from './spinner.vue';\nimport Unused from './unused.vue';\n\
+                   import { ref } from 'vue';\nconst count = ref(0);\nconst shown = ref(true);\n</script>\n";
+        std::fs::write(dir.path().join("a.vue"), sfc).unwrap();
+        let cfg = Config::default();
+        let rules = RuleSet::new(&cfg.rules).unwrap();
+        let opts = ScanOptions {
+            root: dir.path().to_path_buf(),
+            new_code_ref: None,
+            coverage: vec![],
+            isolation: Isolation::InProcess,
+            jobs: None,
+            advisories: None,
+            baseline: Default::default(),
+            cache: None,
+        };
+        let r = scan(&opts, &cfg, &rules).unwrap();
+        let flagged: Vec<(&str, usize)> = r.files[0]
+            .issues
+            .iter()
+            .filter(|i| i.rule.starts_with("js/unused"))
+            .map(|i| (i.rule, i.line))
+            .collect();
+        assert_eq!(flagged, [("js/unused-import", 8)], "{:?}", r.files[0].issues);
     }
 
     /// What `sonda upload` hashes again: the decoded text, before the

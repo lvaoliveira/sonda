@@ -3041,7 +3041,7 @@ mod tests {
         let rules = RuleSet::new(&cfg.rules).unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
         let path = if lang == Lang::C { "t.c" } else { "t.cpp" };
-        analyze(path, lang, src, &rules, &cfg, deadline)
+        analyze(path, lang, src, None, &rules, &cfg, deadline)
             .unwrap()
             .issues
             .iter()

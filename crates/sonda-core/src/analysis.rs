@@ -59,6 +59,7 @@ pub(crate) fn analyze(
     path: &str,
     lang: Lang,
     src: &str,
+    template: Option<&str>,
     rules: &RuleSet,
     cfg: &Config,
     deadline: Instant,
@@ -86,6 +87,7 @@ pub(crate) fn analyze(
     let ctx = Ctx {
         path,
         src,
+        template,
         lines: LineIndex::new(src),
         java_version: cfg.java.version,
     };
@@ -261,6 +263,8 @@ fn fingerprints(ctx: &Ctx, issues: &mut [Issue]) {
 struct Ctx<'a> {
     path: &'a str,
     src: &'a str,
+    /// A Vue component's template, which uses the script's bindings.
+    template: Option<&'a str>,
     lines: LineIndex<'a>,
     /// The Java version the project targets, when known.
     java_version: Option<u32>,
@@ -2407,6 +2411,7 @@ fn macro_argument_issues(
     let ctx = Ctx {
         path,
         src: &shadow.source,
+        template: None,
         lines: LineIndex::new(&shadow.source),
         java_version: None,
     };
@@ -2474,9 +2479,12 @@ fn run_semantic(
         return false;
     }
     let bytes = ctx.src.as_bytes();
-    let Some(model) = semantic::build(lang, root, bytes, deadline) else {
+    let Some(mut model) = semantic::build(lang, root, bytes, deadline) else {
         return semantic::supports(lang);
     };
+    if let Some(template) = ctx.template {
+        model.read_from_template(template);
+    }
     for (a, find) in active {
         match find {
             Find::Nodes(find) => {
@@ -5274,7 +5282,7 @@ pub(crate) mod tests {
     fn run(lang: Lang, src: &str) -> FileAnalysis {
         let cfg = Config::default();
         let rules = RuleSet::new(&cfg.rules).unwrap();
-        analyze("t", lang, src, &rules, &cfg, far_deadline()).unwrap()
+        analyze("t", lang, src, None, &rules, &cfg, far_deadline()).unwrap()
     }
 
     pub(crate) fn far_deadline() -> Instant {
@@ -5288,7 +5296,7 @@ pub(crate) mod tests {
         cfg.rules.enabled = vec![rule.to_string()];
         let rules = crate::rules::RuleSet::new(&cfg.rules).unwrap();
         let src = format!("<?php\n{body}");
-        let file = analyze("a.php", Lang::Php, &src, &rules, &cfg, far_deadline()).unwrap();
+        let file = analyze("a.php", Lang::Php, &src, None, &rules, &cfg, far_deadline()).unwrap();
         file.issues
             .iter()
             .filter(|i| i.rule == rule)
@@ -5299,7 +5307,7 @@ pub(crate) mod tests {
     /// The ids of the rules that report in `src` as the file at `path`.
     fn rules_reporting(path: &str, lang: Lang, src: &str, cfg: &Config) -> Vec<&'static str> {
         let rules = RuleSet::new(&cfg.rules).unwrap();
-        analyze(path, lang, src, &rules, cfg, far_deadline())
+        analyze(path, lang, src, None, &rules, cfg, far_deadline())
             .unwrap()
             .issues
             .iter()
@@ -5317,7 +5325,7 @@ pub(crate) mod tests {
         let mut cfg = crate::config::Config::default();
         cfg.rules.enabled = vec![rule.to_string()];
         let rules = crate::rules::RuleSet::new(&cfg.rules).unwrap();
-        let file = analyze(path, Lang::Ruby, src, &rules, &cfg, far_deadline()).unwrap();
+        let file = analyze(path, Lang::Ruby, src, None, &rules, &cfg, far_deadline()).unwrap();
         file.issues
             .iter()
             .filter(|i| i.rule == rule)
@@ -5331,7 +5339,7 @@ pub(crate) mod tests {
         let cfg = crate::config::Config::default();
         let rules = crate::rules::RuleSet::new(&cfg.rules).unwrap();
         let src = format!("package p\n\n{body}");
-        let file = analyze("a.go", Lang::Go, &src, &rules, &cfg, far_deadline()).unwrap();
+        let file = analyze("a.go", Lang::Go, &src, None, &rules, &cfg, far_deadline()).unwrap();
         file.issues
             .iter()
             .filter(|i| i.rule == rule)
@@ -5352,7 +5360,9 @@ pub(crate) mod tests {
         let rules = RuleSet::new(&cfg.rules).unwrap();
         let mut analyzed: Vec<FileAnalysis> = files
             .iter()
-            .map(|(path, src)| analyze(path, lang, src, &rules, &cfg, far_deadline()).unwrap())
+            .map(|(path, src)| {
+                analyze(path, lang, src, None, &rules, &cfg, far_deadline()).unwrap()
+            })
             .collect();
         pass(&mut analyzed, &rules);
         let mut found: Vec<(String, usize)> = analyzed
@@ -5432,7 +5442,7 @@ pub(crate) mod tests {
         let cfg = Config::default();
         let rules = RuleSet::new(&cfg.rules).unwrap();
         let deadline = Instant::now() + std::time::Duration::from_secs(20);
-        let a = analyze("t", Lang::JavaScript, &src, &rules, &cfg, deadline).unwrap();
+        let a = analyze("t", Lang::JavaScript, &src, None, &rules, &cfg, deadline).unwrap();
         assert!(!a.semantic_incomplete);
         // An `if` and an `&&` per level.
         assert_eq!(a.metrics.complexity, 2 * depth as u32 + 1);
@@ -5443,7 +5453,16 @@ pub(crate) mod tests {
         let cfg = Config::default();
         let rules = RuleSet::new(&cfg.rules).unwrap();
         let src = "let x = 1;\n".repeat(50_000);
-        let err = analyze("t", Lang::JavaScript, &src, &rules, &cfg, Instant::now()).err();
+        let err = analyze(
+            "t",
+            Lang::JavaScript,
+            &src,
+            None,
+            &rules,
+            &cfg,
+            Instant::now(),
+        )
+        .err();
         assert!(err.is_some_and(|e| e.to_string().contains("timeout")));
     }
 
@@ -5850,6 +5869,7 @@ pub(crate) mod tests {
                 path,
                 Lang::Python,
                 "from .mod import *\n",
+                None,
                 &rules,
                 &cfg,
                 far_deadline(),
@@ -5873,12 +5893,20 @@ pub(crate) mod tests {
             let mut cfg = Config::default();
             cfg.java.version = version;
             let rules = RuleSet::new(&cfg.rules).unwrap();
-            analyze("A.java", Lang::Java, src, &rules, &cfg, far_deadline())
-                .unwrap()
-                .issues
-                .iter()
-                .filter(|i| i.rule == "java/deprecated-without-reason")
-                .count()
+            analyze(
+                "A.java",
+                Lang::Java,
+                src,
+                None,
+                &rules,
+                &cfg,
+                far_deadline(),
+            )
+            .unwrap()
+            .issues
+            .iter()
+            .filter(|i| i.rule == "java/deprecated-without-reason")
+            .count()
         };
         assert_eq!(count(Some(8)), 0);
         assert_eq!(count(Some(17)), 1);
@@ -5894,12 +5922,20 @@ pub(crate) mod tests {
             let mut cfg = Config::default();
             cfg.java.version = version;
             let rules = RuleSet::new(&cfg.rules).unwrap();
-            analyze("A.java", Lang::Java, src, &rules, &cfg, far_deadline())
-                .unwrap()
-                .issues
-                .iter()
-                .filter(|i| i.rule == "java/clamp")
-                .count()
+            analyze(
+                "A.java",
+                Lang::Java,
+                src,
+                None,
+                &rules,
+                &cfg,
+                far_deadline(),
+            )
+            .unwrap()
+            .issues
+            .iter()
+            .filter(|i| i.rule == "java/clamp")
+            .count()
         };
         assert_eq!(count(Some(17)), 0);
         assert_eq!(count(Some(21)), 1);
@@ -5912,7 +5948,16 @@ pub(crate) mod tests {
         let src = "class A {\n    @SuppressWarnings({\"rawtypes\", \"unused\"})\n    void f() {\n        int a = 1;\n    }\n\n    void g() {\n        int b = 1;\n    }\n}\n";
         let cfg = Config::default();
         let rules = RuleSet::new(&cfg.rules).unwrap();
-        let a = analyze("A.java", Lang::Java, src, &rules, &cfg, far_deadline()).unwrap();
+        let a = analyze(
+            "A.java",
+            Lang::Java,
+            src,
+            None,
+            &rules,
+            &cfg,
+            far_deadline(),
+        )
+        .unwrap();
         let lines: Vec<usize> = a
             .issues
             .iter()
@@ -6099,7 +6144,7 @@ pub(crate) mod tests {
         let rules = RuleSet::new(&cfg.rules).unwrap();
         let long = "x".repeat(130);
         let src = format!("a = 1  \nb = 2\n{long}\nc = 3");
-        let a = analyze("t", Lang::Python, &src, &rules, &cfg, far_deadline()).unwrap();
+        let a = analyze("t", Lang::Python, &src, None, &rules, &cfg, far_deadline()).unwrap();
         let hit = |rule: &str| -> Vec<usize> {
             a.issues
                 .iter()
@@ -6119,7 +6164,7 @@ pub(crate) mod tests {
         cfg.rules.enabled = ids.map(String::from).to_vec();
         let rules = RuleSet::new(&cfg.rules).unwrap();
         let hits = |path: &str, src: &str| -> Vec<&'static str> {
-            analyze(path, Lang::Python, src, &rules, &cfg, far_deadline())
+            analyze(path, Lang::Python, src, None, &rules, &cfg, far_deadline())
                 .unwrap()
                 .issues
                 .iter()
@@ -6145,7 +6190,16 @@ pub(crate) mod tests {
             def view():\n    run(\"ls \" + request.args[\"d\"], shell=True)\n";
         let cfg = Config::default();
         let rules = RuleSet::new(&cfg.rules).unwrap();
-        let a = analyze("app.py", Lang::Python, src, &rules, &cfg, far_deadline()).unwrap();
+        let a = analyze(
+            "app.py",
+            Lang::Python,
+            src,
+            None,
+            &rules,
+            &cfg,
+            far_deadline(),
+        )
+        .unwrap();
         assert!(!a.has_syntax_errors);
         let found: Vec<_> = a.issues.iter().map(|i| (i.rule, i.line)).collect();
         assert!(
@@ -6167,13 +6221,21 @@ pub(crate) mod tests {
         cfg.rules.enabled = ids.map(String::from).to_vec();
         let rules = RuleSet::new(&cfg.rules).unwrap();
         let hits = |path: &str, src: &str| -> Vec<&'static str> {
-            analyze(path, Lang::TypeScript, src, &rules, &cfg, far_deadline())
-                .unwrap()
-                .issues
-                .iter()
-                .map(|i| i.rule)
-                .filter(|r| ids.contains(r))
-                .collect()
+            analyze(
+                path,
+                Lang::TypeScript,
+                src,
+                None,
+                &rules,
+                &cfg,
+                far_deadline(),
+            )
+            .unwrap()
+            .issues
+            .iter()
+            .map(|i| i.rule)
+            .filter(|r| ids.contains(r))
+            .collect()
         };
         let header = "// Copyright Acme\n";
         assert_eq!(
@@ -6232,7 +6294,7 @@ pub(crate) mod tests {
         .to_vec();
         let rules = RuleSet::new(&cfg.rules).unwrap();
         let hits = |path: &str, src: &str| -> Vec<&'static str> {
-            analyze(path, Lang::Java, src, &rules, &cfg, far_deadline())
+            analyze(path, Lang::Java, src, None, &rules, &cfg, far_deadline())
                 .unwrap()
                 .issues
                 .iter()
@@ -6276,7 +6338,7 @@ pub(crate) mod tests {
         cfg.rules.enabled = vec![rules::JAVA_ASSERTION_IN_MAIN.to_string()];
         let rules = RuleSet::new(&cfg.rules).unwrap();
         let lines = |path: &str, src: &str| -> Vec<usize> {
-            analyze(path, Lang::Java, src, &rules, &cfg, far_deadline())
+            analyze(path, Lang::Java, src, None, &rules, &cfg, far_deadline())
                 .unwrap()
                 .issues
                 .iter()
@@ -6297,13 +6359,21 @@ pub(crate) mod tests {
         cfg.rules.enabled = vec!["java/empty-method".to_string()];
         let rules = RuleSet::new(&cfg.rules).unwrap();
         let src = "class A {\n@SuppressWarnings(\"java:S1186\")\nvoid a() {}\n@SuppressWarnings({\"unchecked\", \"all\"})\nvoid b() {}\n@SuppressWarnings(\"unchecked\")\nvoid c() {}\nvoid d() {}\n}\n";
-        let lines: Vec<usize> = analyze("a/A.java", Lang::Java, src, &rules, &cfg, far_deadline())
-            .unwrap()
-            .issues
-            .iter()
-            .filter(|i| i.rule == "java/empty-method")
-            .map(|i| i.line)
-            .collect();
+        let lines: Vec<usize> = analyze(
+            "a/A.java",
+            Lang::Java,
+            src,
+            None,
+            &rules,
+            &cfg,
+            far_deadline(),
+        )
+        .unwrap()
+        .issues
+        .iter()
+        .filter(|i| i.rule == "java/empty-method")
+        .map(|i| i.line)
+        .collect();
         assert_eq!(lines, [7, 8]);
     }
 
@@ -6480,7 +6550,7 @@ pub(crate) mod tests {
         #[test]
         fn analysis_never_fails_on_malformed_code(src in code_like()) {
             for &lang in crate::lang::ALL {
-                let a = analyze("f", lang, &src, &RULES, &CONFIG, far_deadline());
+                let a = analyze("f", lang, &src, None, &RULES, &CONFIG, far_deadline());
                 let a = a.map_err(|e| TestCaseError::fail(format!("{lang:?}: {e}")))?;
                 check_invariants(&a).map_err(|e| TestCaseError::fail(format!("{lang:?}: {e}")))?;
             }
@@ -6490,7 +6560,16 @@ pub(crate) mod tests {
     fn fingerprints_of(path: &str, src: &str) -> Vec<String> {
         let cfg = Config::default();
         let rules = RuleSet::new(&cfg.rules).unwrap();
-        let a = analyze(path, Lang::JavaScript, src, &rules, &cfg, far_deadline()).unwrap();
+        let a = analyze(
+            path,
+            Lang::JavaScript,
+            src,
+            None,
+            &rules,
+            &cfg,
+            far_deadline(),
+        )
+        .unwrap();
         a.issues.iter().map(|i| i.fingerprint.to_string()).collect()
     }
 

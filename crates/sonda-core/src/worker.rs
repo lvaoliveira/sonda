@@ -174,23 +174,37 @@ impl<'a> Dec<'a> {
     }
 }
 
-fn encode_request(path: &str, lang: Lang, timeout: Duration, src: &str) -> Vec<u8> {
+fn encode_request(
+    path: &str,
+    lang: Lang,
+    timeout: Duration,
+    src: &str,
+    template: Option<&str>,
+) -> Vec<u8> {
     let mut e = Enc::default();
     e.str(path);
     e.u8(lang.index());
     e.u64(u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX));
     e.str(src);
+    e.u8(u8::from(template.is_some()));
+    e.str(template.unwrap_or(""));
     e.0
 }
 
-fn decode_request(buf: &[u8]) -> Result<(&str, Lang, Duration, &str), Malformed> {
+/// A request's parts: path, language, timeout, text, and a Vue component's
+/// template.
+type Request<'a> = (&'a str, Lang, Duration, &'a str, Option<&'a str>);
+
+fn decode_request(buf: &[u8]) -> Result<Request<'_>, Malformed> {
     let mut d = Dec(buf);
     let path = d.str()?;
     let lang = Lang::from_index(d.u8()?).ok_or("unknown language")?;
     let timeout = Duration::from_millis(d.u64()?);
     let src = d.str()?;
+    let has_template = d.u8()? == 1;
+    let template = d.str()?;
     d.finish()?;
-    Ok((path, lang, timeout, src))
+    Ok((path, lang, timeout, src, has_template.then_some(template)))
 }
 
 fn encode_response(result: &Result<FileAnalysis, FileError>) -> Vec<u8> {
@@ -437,7 +451,7 @@ pub(crate) fn serve(input: impl Read, output: impl Write, mode: SandboxMode) -> 
     let status = sandbox::enter(mode);
     write_frame(&mut output, &encode_ready(&status)).map_err(io_error)?;
     while let Some(frame) = read_frame(&mut input, limit).map_err(io_error)? {
-        let (path, lang, timeout, src) =
+        let (path, lang, timeout, src, template) =
             decode_request(&frame).map_err(|e| Error::Internal(format!("worker request: {e}")))?;
         abort_on_test_marker(src);
         let response = match try_escape_on_test_marker(src) {
@@ -445,7 +459,7 @@ pub(crate) fn serve(input: impl Read, output: impl Write, mode: SandboxMode) -> 
             None => {
                 let deadline = Instant::now() + timeout;
                 encode_response(&analysis::analyze(
-                    path, lang, src, &rules, &config, deadline,
+                    path, lang, src, template, &rules, &config, deadline,
                 ))
             }
         };
@@ -499,9 +513,9 @@ fn abort_on_test_marker(_src: &str) {
 
 /// One file to analyze: its root-relative path, language and source.
 /// A file to analyze: its path, language, text as the analysis reads it,
-/// and the hash the report carries for it (of its decoded text, which the
+/// a Vue component's template, and the hash the report carries for it (of its decoded text, which the
 /// text may be a rewrite of).
-pub(crate) type Job<'a> = (&'a str, Lang, String, Sha256);
+pub(crate) type Job<'a> = (&'a str, Lang, String, Option<String>, Sha256);
 
 /// Runs analysis in worker processes, one per CPU.
 pub(crate) struct WorkerPool<'a> {
@@ -596,7 +610,7 @@ impl<'a> WorkerPool<'a> {
     fn analyze(
         &self,
         slot: &mut Option<Worker>,
-        (path, lang, src, sha256): Job<'_>,
+        (path, lang, src, template, sha256): Job<'_>,
     ) -> Result<Result<FileAnalysis, String>, Error> {
         let worker = match slot {
             Some(w) => w,
@@ -612,7 +626,7 @@ impl<'a> WorkerPool<'a> {
                 slot.insert(worker)
             }
         };
-        let request = encode_request(path, lang, self.file_timeout, &src);
+        let request = encode_request(path, lang, self.file_timeout, &src, template.as_deref());
         let failure = match worker.ask(&request, self.deadline) {
             Ok(frame) => match decode_response(&frame, path, lang) {
                 Ok(result) => {
@@ -783,7 +797,7 @@ mod tests {
     static RULES: LazyLock<RuleSet> = LazyLock::new(|| RuleSet::new(&CONFIG.rules).unwrap());
 
     fn analyzed(lang: Lang, src: &str) -> FileAnalysis {
-        analysis::analyze("p/f", lang, src, &RULES, &CONFIG, far_deadline()).unwrap()
+        analysis::analyze("p/f", lang, src, None, &RULES, &CONFIG, far_deadline()).unwrap()
     }
 
     #[test]
@@ -809,7 +823,7 @@ mod tests {
         let mut input = Vec::new();
         write_frame(&mut input, &serde_json::to_vec(&*CONFIG).unwrap()).unwrap();
         for (path, lang, src) in files {
-            let request = encode_request(path, lang, Duration::from_secs(5), src);
+            let request = encode_request(path, lang, Duration::from_secs(5), src, None);
             write_frame(&mut input, &request).unwrap();
         }
         let mut output = Vec::new();
@@ -866,15 +880,17 @@ mod tests {
             Lang::Python,
             Duration::from_millis(1500),
             "x = 1\n",
+            Some("<p>{{ x }}</p>"),
         );
-        let (path, lang, timeout, src) = decode_request(&frame).unwrap();
+        let (path, lang, timeout, src, template) = decode_request(&frame).unwrap();
         assert_eq!(
-            (path, lang, timeout, src),
+            (path, lang, timeout, src, template),
             (
                 "src/a.py",
                 Lang::Python,
                 Duration::from_millis(1500),
-                "x = 1\n"
+                "x = 1\n",
+                Some("<p>{{ x }}</p>")
             )
         );
     }
@@ -1043,6 +1059,7 @@ mod tests {
                 *p,
                 Lang::JavaScript,
                 "eval(x);\n".to_string(),
+                None,
                 Digest([0; 32]),
             ))
         })
@@ -1127,7 +1144,7 @@ mod tests {
         .unwrap();
         let err = pool
             .run(&["a.js"], |p| {
-                Ok((*p, Lang::JavaScript, String::new(), Digest([0; 32])))
+                Ok((*p, Lang::JavaScript, String::new(), None, Digest([0; 32])))
             })
             .unwrap_err();
         assert!(err.to_string().contains("cannot start analysis worker"));

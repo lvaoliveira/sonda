@@ -1756,7 +1756,7 @@ mod tests {
     fn flagged_in(rule: &str, src: &str, lang: Lang, path: &str) -> Vec<usize> {
         let cfg = Config::default();
         let rules = RuleSet::new(&cfg.rules).unwrap();
-        let file = analyze(path, lang, src, &rules, &cfg, far_deadline()).unwrap();
+        let file = analyze(path, lang, src, None, &rules, &cfg, far_deadline()).unwrap();
         file.issues
             .iter()
             .filter(|i| i.rule == rule)
@@ -1821,7 +1821,7 @@ mod tests {
                 } else {
                     Lang::Cpp
                 };
-                analyze(path, lang, src, &rules, &cfg, far_deadline()).unwrap()
+                analyze(path, lang, src, None, &rules, &cfg, far_deadline()).unwrap()
             })
             .collect();
         crate::analysis::taint_project_rules(&mut analyzed, &rules);

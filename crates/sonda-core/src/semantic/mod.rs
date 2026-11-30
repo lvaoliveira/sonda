@@ -42,7 +42,7 @@ mod test_model;
 mod walk;
 
 use crate::lang::Lang;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 use tree_sitter::Node;
 
@@ -431,4 +431,52 @@ pub(crate) fn summaries<'f, T: serde::de::DeserializeOwned>(
             serde_json::from_str(json).ok().map(|x| (i, x))
         })
         .collect()
+}
+
+impl Model<'_> {
+    /// Counts a read for every declaration a Vue component's template names:
+    /// the script's top-level bindings are the template's, and a component
+    /// imported as `VListItem` is used as `<v-list-item>` or `<VListItem>`.
+    /// Only `<script>` is parsed, so without this every import used in the
+    /// template alone would read as unused.
+    pub(crate) fn read_from_template(&mut self, template: &str) {
+        let mut names: HashSet<String> = HashSet::new();
+        let is_word = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$' | '-');
+        for word in template
+            .split(|c: char| !is_word(c))
+            .filter(|w| !w.is_empty())
+        {
+            if word.contains('-') {
+                // `v-list-item` is `VListItem` or `vListItem` in the script.
+                let pascal: String = word
+                    .split('-')
+                    .filter(|part| !part.is_empty())
+                    .map(capitalized)
+                    .collect();
+                let camel = pascal
+                    .chars()
+                    .next()
+                    .map(|first| first.to_lowercase().chain(pascal.chars().skip(1)).collect())
+                    .unwrap_or_default();
+                names.insert(pascal);
+                names.insert(camel);
+            } else {
+                names.insert(word.to_string());
+            }
+        }
+        for d in &mut self.decls {
+            if names.contains(&d.name) {
+                d.reads += 1;
+            }
+        }
+    }
+}
+
+/// `word` with its first character in upper case.
+fn capitalized(word: &str) -> String {
+    let mut chars = word.chars();
+    chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
 }

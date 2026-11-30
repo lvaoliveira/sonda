@@ -3089,7 +3089,7 @@ mod tests {
         } else {
             "t.ts"
         };
-        let file = analyze(name, lang, src, &rules, &cfg, far_deadline()).unwrap();
+        let file = analyze(name, lang, src, None, &rules, &cfg, far_deadline()).unwrap();
         file.issues.into_iter().filter(|i| i.rule == rule).collect()
     }
 
@@ -3479,6 +3479,7 @@ mod tests {
             "x.test.js",
             Lang::JavaScript,
             &src,
+            None,
             &rules,
             &cfg,
             far_deadline(),
@@ -3625,7 +3626,7 @@ mod tests {
                 } else {
                     Lang::JavaScript
                 };
-                analyze(path, lang, src, &rules, &cfg, far_deadline()).unwrap()
+                analyze(path, lang, src, None, &rules, &cfg, far_deadline()).unwrap()
             })
             .collect();
         crate::analysis::taint_project_rules(&mut analyzed, &rules);

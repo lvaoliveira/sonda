@@ -108,11 +108,17 @@ impl Cache {
     }
 
     /// The key of a file: what analyzing it depends on.
-    pub(crate) fn key(&self, path: &str, lang: Lang, src: &str) -> String {
+    pub(crate) fn key(&self, path: &str, lang: Lang, src: &str, template: Option<&str>) -> String {
         let mut h = sha2::Sha256::new();
         for part in [self.context.as_str(), path, &format!("{lang:?}")] {
             h.update((part.len() as u64).to_le_bytes());
             h.update(part.as_bytes());
+        }
+        // A Vue template reads the script's bindings: a change to it changes
+        // what the script's analysis finds.
+        if let Some(t) = template {
+            h.update((t.len() as u64).to_le_bytes());
+            h.update(t.as_bytes());
         }
         h.update(src.as_bytes());
         hex(&h.finalize())

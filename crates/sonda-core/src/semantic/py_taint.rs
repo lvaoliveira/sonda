@@ -3004,7 +3004,16 @@ mod tests {
     fn py(rule: &str, src: &str) -> Vec<Issue> {
         let cfg = Config::default();
         let rules = RuleSet::new(&cfg.rules).unwrap();
-        let file = analyze("app.py", Lang::Python, src, &rules, &cfg, far_deadline()).unwrap();
+        let file = analyze(
+            "app.py",
+            Lang::Python,
+            src,
+            None,
+            &rules,
+            &cfg,
+            far_deadline(),
+        )
+        .unwrap();
         file.issues.into_iter().filter(|i| i.rule == rule).collect()
     }
 
@@ -3327,6 +3336,7 @@ mod tests {
             "tests/test_app.py",
             Lang::Python,
             &src,
+            None,
             &rules,
             &cfg,
             far_deadline(),
@@ -3433,7 +3443,7 @@ mod tests {
         let mut analyzed: Vec<_> = files
             .iter()
             .map(|(path, src)| {
-                analyze(path, Lang::Python, src, &rules, &cfg, far_deadline()).unwrap()
+                analyze(path, Lang::Python, src, None, &rules, &cfg, far_deadline()).unwrap()
             })
             .collect();
         crate::analysis::taint_project_rules(&mut analyzed, &rules);

@@ -2976,7 +2976,16 @@ mod tests {
     fn flagged(rule: &str, src: &str) -> Vec<usize> {
         let cfg = Config::default();
         let rules = RuleSet::new(&cfg.rules).unwrap();
-        let file = analyze("t", Lang::JavaScript, src, &rules, &cfg, far_deadline()).unwrap();
+        let file = analyze(
+            "t",
+            Lang::JavaScript,
+            src,
+            None,
+            &rules,
+            &cfg,
+            far_deadline(),
+        )
+        .unwrap();
         file.issues
             .iter()
             .filter(|i| i.rule == rule)
@@ -3031,7 +3040,16 @@ mod tests {
             f();";
         let cfg = Config::default();
         let rules = RuleSet::new(&cfg.rules).unwrap();
-        let file = analyze("t", Lang::JavaScript, src, &rules, &cfg, far_deadline()).unwrap();
+        let file = analyze(
+            "t",
+            Lang::JavaScript,
+            src,
+            None,
+            &rules,
+            &cfg,
+            far_deadline(),
+        )
+        .unwrap();
         let messages: Vec<_> = file
             .issues
             .iter()

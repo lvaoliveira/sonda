@@ -1665,7 +1665,16 @@ pub(super) mod tests {
         // Rules that are off by default still have to work when enabled.
         cfg.rules.enabled = vec![rule.to_string()];
         let rules = RuleSet::new(&cfg.rules).unwrap();
-        let mut file = analyze("t.cs", Lang::CSharp, src, &rules, &cfg, far_deadline()).unwrap();
+        let mut file = analyze(
+            "t.cs",
+            Lang::CSharp,
+            src,
+            None,
+            &rules,
+            &cfg,
+            far_deadline(),
+        )
+        .unwrap();
         // Rules comparing declarations across files see this one alone.
         crate::analysis::cs_project_rules(std::slice::from_mut(&mut file), &rules);
         file.issues
@@ -1706,8 +1715,8 @@ pub(super) mod tests {
         // blowups, so debug builds get more time.
         let limit = if cfg!(debug_assertions) { 30 } else { 10 };
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(limit);
-        let file =
-            analyze("t.cs", Lang::CSharp, &src, &rules, &cfg, deadline).expect("finishes in time");
+        let file = analyze("t.cs", Lang::CSharp, &src, None, &rules, &cfg, deadline)
+            .expect("finishes in time");
         assert!(file.issues.iter().any(|i| i.rule == "cs/nested-ternary"));
     }
 
