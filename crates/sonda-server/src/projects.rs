@@ -393,7 +393,7 @@ pub async fn get_project(
 
     let files: Vec<(String, String, i64)> = sqlx::query_as(
         "SELECT path, language, coalesce((metrics->>'ncloc')::bigint, 0)
-         FROM analysis_files WHERE analysis_id = $1 ORDER BY path",
+         FROM analysis_files WHERE analysis_id = $1",
     )
     .bind(analysis)
     .fetch_all(pool)
@@ -401,7 +401,9 @@ pub async fn get_project(
     let issues: Vec<(String, String, String, i32)> = sqlx::query_as(
         "SELECT path, category, severity, effort_minutes FROM issues
          WHERE project_id = $1 AND branch = $2 AND fixed_analysis_id IS NULL
-           AND status NOT IN ('accepted', 'false_positive') AND NOT rule_off(project_id, rule)",
+           AND status NOT IN ('accepted', 'false_positive')
+           AND NOT EXISTS (SELECT 1 FROM project_off_rules o
+                           WHERE o.project_id = issues.project_id AND o.rule = issues.rule)",
     )
     .bind(project)
     .bind(&branch)
@@ -496,7 +498,8 @@ async fn open_issue_stats(pool: &sqlx::PgPool) -> Result<HashMap<i64, IssueStats
         "SELECT i.project_id, i.category, i.severity FROM issues i
          JOIN projects p ON p.id = i.project_id AND i.branch = p.main_branch
          WHERE i.fixed_analysis_id IS NULL AND i.status NOT IN ('accepted', 'false_positive')
-           AND NOT rule_off(i.project_id, i.rule)",
+           AND NOT EXISTS (SELECT 1 FROM project_off_rules o
+                           WHERE o.project_id = i.project_id AND o.rule = i.rule)",
     )
     .fetch_all(pool)
     .await?;

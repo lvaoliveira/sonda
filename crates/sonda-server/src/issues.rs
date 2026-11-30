@@ -28,15 +28,25 @@ const STATES: &[&str] = &["open", "confirmed", "accepted", "false_positive", "fi
 // bound as parameters). That is why `sqlx::AssertSqlSafe` is sound here.
 
 /// Columns derived for every issue: the project's key, the status shown
-/// (`fixed` comes from scans), the component (top-level directory), and
-/// the file's language as the latest analysis that saw it read it (none for
-/// a file it didn't parse, such as a lockfile).
+/// (`fixed` comes from scans) and the component (top-level directory). The
+/// file's language is the issue's own `language` column (migration 0031),
+/// as the latest analysis that saw it read it; null for a file it didn't
+/// parse, such as a lockfile.
 const DERIVED: &str = "
     i.*, p.key AS project_key,
     CASE WHEN i.fixed_analysis_id IS NOT NULL THEN 'fixed' ELSE i.status::text END AS state,
-    CASE WHEN strpos(i.path, '/') > 0 THEN split_part(i.path, '/', 1) ELSE '.' END AS component,
-    (SELECT f.language FROM analysis_files f
-     WHERE f.analysis_id = i.last_analysis_id AND f.path = i.path) AS language";
+    CASE WHEN strpos(i.path, '/') > 0 THEN split_part(i.path, '/', 1) ELSE '.' END AS component";
+
+/// The facets, each by the column it counts, over `scoped s`.
+const FACETS: [(&str, &str); 7] = [
+    ("project", "s.project_key"),
+    ("severity", "s.severity"),
+    ("category", "s.category"),
+    ("status", "s.state"),
+    ("component", "s.component"),
+    ("language", "s.language"),
+    ("rule", "s.rule"),
+];
 
 /// UTC, ISO 8601, e.g. `2026-10-29T20:56:14.053Z`.
 const ISO_8601: &str = "'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'";
@@ -44,23 +54,15 @@ const ISO_8601: &str = "'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'";
 /// The issues of the chosen project (or all projects) on the chosen branch
 /// (or each project's main branch). Parameters: $1 project key, $2 branch.
 ///
-/// Whether a rule is off is asked once per project and rule, not once per
-/// issue: a project's 20,000 issues use a few hundred rules, and asking for
-/// each issue was most of each query's time. `rules` is materialized so the
-/// planner can't push `rule_off` back down to every issue.
+/// Rules that are off come from the `project_off_rules` view (see
+/// `rule_settings`), joined once, not asked per issue.
 fn scoped() -> String {
     format!(
-        "WITH rules AS MATERIALIZED (
-            SELECT DISTINCT i.project_id, i.rule FROM issues i JOIN projects p ON p.id = i.project_id
-            WHERE ($1::text IS NULL OR p.key = $1)
-              AND i.branch = coalesce($2::text, p.main_branch)
-        ), off AS MATERIALIZED (
-            SELECT project_id, rule FROM rules WHERE rule_off(project_id, rule)
-        ), scoped AS (
+        "WITH scoped AS (
             SELECT {DERIVED} FROM issues i JOIN projects p ON p.id = i.project_id
             WHERE ($1::text IS NULL OR p.key = $1)
               AND i.branch = coalesce($2::text, p.main_branch)
-              AND NOT EXISTS (SELECT 1 FROM off o
+              AND NOT EXISTS (SELECT 1 FROM project_off_rules o
                               WHERE o.project_id = i.project_id AND o.rule = i.rule)
         )"
     )
@@ -183,6 +185,20 @@ struct Filters {
 }
 
 impl Filters {
+    /// Whether the request selects values of this facet.
+    fn selects(&self, facet: &str) -> bool {
+        match facet {
+            "project" => self.project.is_some(),
+            "severity" => !self.severity.is_empty(),
+            "category" => !self.category.is_empty(),
+            "status" => !self.state.is_empty(),
+            "component" => !self.component.is_empty(),
+            "language" => !self.language.is_empty(),
+            "rule" => !self.rule.is_empty(),
+            _ => false,
+        }
+    }
+
     fn parse(q: ListQuery) -> Result<Self, ApiError> {
         Ok(Self {
             project: q.project,
@@ -294,28 +310,69 @@ async fn matching(
     offset: i64,
     limit: i64,
 ) -> sqlx::Result<(Vec<IssueView>, i64)> {
-    let (scoped, columns) = (scoped(), view_columns());
-    let items_sql = format!(
-        "{scoped} SELECT {columns} {FILTERED}
-         ORDER BY {SEVERITY_RANK}, s.project_key, s.path, s.line, s.id
-         OFFSET $13 LIMIT $14"
-    );
-    let items: Vec<IssueView> = filters
-        .bind(sqlx::query_as(sqlx::AssertSqlSafe(items_sql)), None)
-        .bind(offset)
-        .bind(limit)
-        .fetch_all(pool)
-        .await?;
+    let items = page_of(pool, filters, offset, limit).await?;
     let (total,): (i64,) = filters
         .bind(
             sqlx::query_as(sqlx::AssertSqlSafe(format!(
-                "{scoped} SELECT count(*) {FILTERED}"
+                "{} SELECT count(*) {FILTERED}",
+                scoped()
             ))),
             None,
         )
         .fetch_one(pool)
         .await?;
     Ok((items, total))
+}
+
+/// A page of the issues `filters` match, most severe first.
+async fn page_of(
+    pool: &PgPool,
+    filters: &Filters,
+    offset: i64,
+    limit: i64,
+) -> sqlx::Result<Vec<IssueView>> {
+    let (scoped, columns) = (scoped(), view_columns());
+    let sql = format!(
+        "{scoped} SELECT {columns} {FILTERED}
+         ORDER BY {SEVERITY_RANK}, s.project_key, s.path, s.line, s.id
+         OFFSET $13 LIMIT $14"
+    );
+    filters
+        .bind(sqlx::query_as(sqlx::AssertSqlSafe(sql)), None)
+        .bind(offset)
+        .bind(limit)
+        .fetch_all(pool)
+        .await
+}
+
+#[derive(Serialize)]
+pub struct Counts {
+    /// Open and confirmed issues on every project's main branch.
+    pub open: i64,
+    /// The vulnerabilities among them.
+    pub vulnerabilities: i64,
+}
+
+/// `GET /api/issues/counts`: what the navigation shows beside Issues and
+/// Security, without listing or faceting anything. The web app asked for
+/// a one-issue page instead, on every screen: all the issues, scanned
+/// eight times.
+pub async fn counts(
+    axum::extract::State(state): axum::extract::State<State>,
+) -> Result<Json<Counts>, ApiError> {
+    let (open, vulnerabilities): (i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(*) FILTER (WHERE i.category = 'vulnerability')
+         FROM issues i JOIN projects p ON p.id = i.project_id AND i.branch = p.main_branch
+         WHERE i.fixed_analysis_id IS NULL AND i.status IN ('open', 'confirmed')
+           AND NOT EXISTS (SELECT 1 FROM project_off_rules o
+                           WHERE o.project_id = i.project_id AND o.rule = i.rule)",
+    )
+    .fetch_one(&state.pool)
+    .await?;
+    Ok(Json(Counts {
+        open,
+        vulnerabilities,
+    }))
 }
 
 /// `GET /api/issues/prompt`: the issues the list's filters match (or
@@ -361,20 +418,65 @@ pub async fn list_issues(
         )));
     }
     let filters = Filters::parse(q)?;
-    let (items, total) = matching(&state.pool, &filters, offset, limit).await?;
+    let items = page_of(&state.pool, &filters, offset, limit).await?;
     let scoped = scoped();
 
-    let mut facets = BTreeMap::new();
-    for (name, column) in [
-        ("project", "s.project_key"),
-        ("severity", "s.severity"),
-        ("category", "s.category"),
-        ("status", "s.state"),
-        ("component", "s.component"),
-        ("language", "s.language"),
-        ("rule", "s.rule"),
-    ] {
-        // Issues in files without a language don't count toward one.
+    // Each facet counts as if it had no selection, so choosing one of its
+    // values keeps the others' counts. The facets without a selection all
+    // see the same issues, so they and the total come from one scan, as
+    // grouping sets; each facet with a selection takes a scan of its own,
+    // without its filter. (Six scans per page before, on 200,000 issues.)
+    let shared: Vec<&(&str, &str)> = FACETS
+        .iter()
+        .filter(|(name, _)| !filters.selects(name))
+        .collect();
+    let sets: Vec<String> = std::iter::once("()".to_string())
+        .chain(shared.iter().map(|(_, column)| format!("({column})")))
+        .collect();
+    let arms = |value: &dyn Fn(&str, &str) -> String| {
+        shared
+            .iter()
+            .map(|(name, column)| {
+                format!("WHEN grouping({column}) = 0 THEN {}", value(name, column))
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let (facet, value) = if shared.is_empty() {
+        ("'total'".to_string(), "NULL::text".to_string())
+    } else {
+        (
+            format!(
+                "CASE {} ELSE 'total' END",
+                arms(&|name, _| format!("'{name}'"))
+            ),
+            format!("CASE {} END", arms(&|_, column| column.to_string())),
+        )
+    };
+    let sql = format!(
+        "{scoped} SELECT {facet}, {value}, count(*) {FILTERED} GROUP BY GROUPING SETS ({})",
+        sets.join(", ")
+    );
+    let rows: Vec<(String, Option<String>, i64)> = filters
+        .bind(sqlx::query_as(sqlx::AssertSqlSafe(sql)), None)
+        .fetch_all(&state.pool)
+        .await?;
+    let mut total = 0;
+    let mut facets: BTreeMap<&'static str, BTreeMap<String, i64>> = FACETS
+        .iter()
+        .map(|(name, _)| (*name, BTreeMap::new()))
+        .collect();
+    for (facet, value, count) in rows {
+        if facet == "total" {
+            total = count;
+        } else if let Some(value) = value
+            && let Some(counts) = facets.get_mut(facet.as_str())
+        {
+            // Issues in files without a language don't count toward one.
+            counts.insert(value, count);
+        }
+    }
+    for (name, column) in FACETS.iter().filter(|(name, _)| filters.selects(name)) {
         let sql = format!(
             "{scoped} SELECT {column}, count(*) {FILTERED} AND {column} IS NOT NULL GROUP BY 1"
         );

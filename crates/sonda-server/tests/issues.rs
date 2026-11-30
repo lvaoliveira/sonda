@@ -94,6 +94,16 @@ async fn the_list_filters_paginates_and_counts_facets() {
     );
 
     assert_eq!(all["facets"]["project"], json!({ "payments": 3 }));
+    // The navigation's counts: open issues, and the vulnerabilities among them.
+    let vulnerabilities = all["facets"]["category"]["vulnerability"]
+        .as_i64()
+        .unwrap_or(0);
+    let (status, counts) = get(&app, "/api/issues/counts").await;
+    assert_eq!(status, StatusCode::OK, "{counts}");
+    assert_eq!(
+        counts,
+        json!({ "open": 3, "vulnerabilities": vulnerabilities })
+    );
     // So does the project: another project's page still lists them all.
     let (_, other) = get(&app, "/api/issues?project=nope").await;
     assert_eq!(other["total"], 0);

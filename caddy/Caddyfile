@@ -15,5 +15,8 @@
 
 https://{$SONDA_HTTPS_HOST} {
 	tls internal
+	# The rules catalog and a large project's file lists are megabytes of
+	# JSON; the server itself doesn't compress.
+	encode zstd gzip
 	reverse_proxy sonda:9000
 }
