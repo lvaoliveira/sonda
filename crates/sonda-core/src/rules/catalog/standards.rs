@@ -103,6 +103,7 @@ pub(crate) static STANDARDS: &[(&str, &[u16], &[Owasp])] = &[
     ("php/open-redirect", &[601], &[A01]),
     ("php/ssrf", &[918], &[A10]),
     ("php/code-injection", &[94, 95], &[A03]),
+    ("js/xss", &[79], &[A03]),
     ("php/xss", &[79], &[A03]),
     ("php/eval", &[95], &[A03]),
     ("php/include-from-request", &[22, 98], &[A01, A03]),
