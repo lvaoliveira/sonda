@@ -98,6 +98,7 @@ pub fn state_with(pool: PgPool, reads_require_auth: bool) -> http::State {
         metrics: Default::default(),
         github: Default::default(),
         cookie: Default::default(),
+        latest_release: Default::default(),
     }
 }
 

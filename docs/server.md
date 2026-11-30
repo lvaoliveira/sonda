@@ -213,7 +213,7 @@ Users and roles are described in [ADR-0006](adr/0006-users.md).
 
 | Endpoint | |
 |---|---|
-| `GET /api/session` | `{"user": {...} or null, "authenticated": false, "readsRequireAuth": true, "version": "0.1.0" or null}`; `version` is null until the caller can read |
+| `GET /api/session` | `{"user": {...} or null, "authenticated": false, "readsRequireAuth": true, "version": "0.1.0" or null, "latestVersion": "0.2.0" or null}`; `version` is null until the caller can read, and so is `latestVersion`, which is otherwise a newer release the update check found, or null |
 | `POST /api/session` `{"username": "...", "password": "..."}` | `204` and the cookie, or `401` "invalid username or password" |
 | `DELETE /api/session` | `204`. Ends the session and clears the cookie. |
 | `PUT /api/me/password` `{"current": "...", "new": "..."}` | `204`. Your other sessions end. |
@@ -1026,7 +1026,7 @@ view, as in SonarQube: a **new code period** that starts at an analysis
 
 Dependencies are checked against advisories the server stores
 ([ADR-0009](adr/0009-dependencies-and-advisories.md)). It has none until
-they're synced or imported. The server only connects out if you ask it to:
+they're synced or imported. The server only connects to OSV if you ask it to:
 
 - **Daily sync, opt-in.** With `SONDA_ADVISORY_SYNC=true`, the server
   fetches what changed in OSV since its last sync, at startup and then every
@@ -1301,10 +1301,12 @@ command-line flags. Setting both a variable and its `_FILE` form is an error.
 | `SONDA_TOKEN` / `SONDA_TOKEN_FILE` | The shared API token, at least 32 characters. Optional since users have their own tokens (see Tokens); empty counts as unset. Kept in memory only as a SHA-256 hash and compared in constant time. |
 | `SONDA_ADMIN_PASSWORD` / `SONDA_ADMIN_PASSWORD_FILE` | Creates the first admin while no users exist; ignored afterwards. At least 12 characters. |
 | `SONDA_ADMIN_USERNAME` | That admin's username. Default `admin`. |
-| `SONDA_ADVISORY_SYNC` | `true` syncs advisories from OSV daily (see [Known vulnerabilities](#known-vulnerabilities)). Off by default: the server makes no outbound connections. |
+| `SONDA_ADVISORY_SYNC` | `true` syncs advisories from OSV daily (see [Known vulnerabilities](#known-vulnerabilities)). Off by default. |
 | `SONDA_ADVISORY_SYNC_URL` | A mirror of OSV's exports to sync from instead: `https://`, or `http://` to localhost only. |
+| `SONDA_UPDATE_CHECK` | `false` stops the daily check for a newer release (see [Upgrading](#upgrading)), for a server that mustn't connect out. On by default. |
+| `SONDA_UPDATE_CHECK_URL` | Where to ask for the latest release instead of GitHub's API: a URL that answers as `https://api.github.com/repos/lvaoliveira/sonda/releases/latest` does, `https://`, or `http://` to localhost only. |
 | `SONDA_SECRET_KEY` / `SONDA_SECRET_KEY_FILE` | 32 random bytes, base64 (`openssl rand -base64 32`), that encrypt the secrets the server stores, such as a GitHub App created under Administration ([ADR-0024](adr/0024-creating-the-github-app.md)). Optional: without it, the server stores none. Keep it with the database's backups. |
-| `SONDA_GITHUB_APP_ID` | The GitHub App that decorates pull requests ([ADR-0021](adr/0021-pull-request-decoration.md)), with its key; wins over one created under Administration. Unset by default: without either, the server never calls GitHub. |
+| `SONDA_GITHUB_APP_ID` | The GitHub App that decorates pull requests ([ADR-0021](adr/0021-pull-request-decoration.md)), with its key; wins over one created under Administration. Unset by default: without either, the server never calls GitHub's API but for the update check (`SONDA_UPDATE_CHECK`). |
 | `SONDA_GITHUB_APP_PRIVATE_KEY` / `SONDA_GITHUB_APP_PRIVATE_KEY_FILE` | The App's private key, PEM, as GitHub downloads it. Set with the App's id, or neither. |
 | `SONDA_GITHUB_API_URL` | A GitHub Enterprise Server's API, such as `https://github.example.com/api/v3`. Default `https://api.github.com`. |
 | `SONDA_PUBLIC_URL` | The server's address as people reach it, such as `https://sonda.example.com`, for links in pull request decorations; `http://` only to localhost, or anywhere with `SONDA_PLAIN_HTTP`. Without it, they have no link. |
@@ -1460,6 +1462,13 @@ How the pages and uploads hold up with thousands of analyses, and the
 limits on an upload, are in [performance.md](performance.md#server).
 
 ## Upgrading
+
+The web app says when a newer release is out, on every page, to everyone who
+can read: at startup and then daily, the server asks GitHub's API for the
+latest release ([ADR-0035](adr/0035-update-check.md)). The request carries
+nothing about the installation but the server's version, in its User-Agent.
+`SONDA_UPDATE_CHECK=false` turns it off; a server that can't reach GitHub
+logs a warning once a day and otherwise carries on.
 
 1. **Back up** (see Backups above). There's no downgrade: a new version
    changes the database's layout, and an older server refuses a database a

@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiProvider } from '@/api/ApiProvider'
 import { createMockApi, MOCK_MANIFEST_STATE, MOCK_PASSWORD } from '@/api/mock'
 import type { SondaApi } from '@/api/types'
@@ -1574,6 +1574,40 @@ describe('Shell', () => {
     await user.click(await screen.findByRole('button', { name: 'Switch to light theme' }))
     expect(document.documentElement.dataset.theme).toBe('light')
     expect(localStorage.getItem('sonda-theme')).toBe('light')
+  })
+
+  describe('a newer release', () => {
+    beforeEach(() => localStorage.removeItem('sonda-dismissed-release'))
+
+    it('says nothing while the server knows of none', async () => {
+      renderAt('/rules')
+      await screen.findByTitle('Server version')
+      expect(screen.queryByText(/is out/)).not.toBeInTheDocument()
+    })
+
+    it('links to its notes and the upgrade steps', async () => {
+      renderAt('/rules', createMockApi(0, { latestVersion: '0.2.0' }))
+      const notice = await screen.findByRole('status')
+      expect(notice).toHaveTextContent('sonda 0.2.0 is out. This server runs 0.1.0.')
+      expect(within(notice).getByRole('link', { name: "What's new" })).toHaveAttribute('href', 'https://github.com/lvaoliveira/sonda/releases/tag/v0.2.0')
+      expect(within(notice).getByRole('link', { name: 'How to upgrade' })).toHaveAttribute('href', expect.stringContaining('docs/server.md#upgrading'))
+    })
+
+    it('stays dismissed until a later release', async () => {
+      const user = userEvent.setup()
+      const first = renderAt('/rules', createMockApi(0, { latestVersion: '0.2.0' }))
+      await user.click(await screen.findByRole('button', { name: 'Dismiss the notice about sonda 0.2.0' }))
+      expect(screen.queryByText(/is out/)).not.toBeInTheDocument()
+      first.unmount()
+
+      const again = renderAt('/rules', createMockApi(0, { latestVersion: '0.2.0' }))
+      await screen.findByTitle('Server version')
+      expect(screen.queryByText(/is out/)).not.toBeInTheDocument()
+      again.unmount()
+
+      renderAt('/rules', createMockApi(0, { latestVersion: '0.3.0' }))
+      expect(await screen.findByRole('status')).toHaveTextContent('sonda 0.3.0 is out.')
+    })
   })
 })
 

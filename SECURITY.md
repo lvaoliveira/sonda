@@ -192,9 +192,12 @@ one.
   loopback only, anyone who can reach it can read, since only the host's
   own users can. Once it listens beyond loopback, as it does in Docker,
   every read needs a token or a browser session.
-- **No outbound connections unless asked:** only to GitHub, once an App is
-  connected, and to OSV, with `SONDA_ADVISORY_SYNC`. The GitHub client
-  follows no redirects, so a token is never sent anywhere else.
+- **Outbound connections are few and named:** to GitHub's releases API
+  once a day, to say when a newer sonda is out ([ADR-0035](docs/adr/0035-update-check.md);
+  `SONDA_UPDATE_CHECK=false` turns it off, and it sends nothing but the
+  request and the server's version in its User-Agent); to GitHub's API,
+  once an App is connected; and to OSV, with `SONDA_ADVISORY_SYNC`. No
+  client follows redirects, so a token is never sent anywhere else.
 - **Metrics are on their own listener** (`SONDA_METRICS_LISTEN`), off by
   default and unauthenticated. They hold counts, never code or names, but
   they belong on an address only the monitoring system reaches.

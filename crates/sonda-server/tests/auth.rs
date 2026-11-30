@@ -77,6 +77,29 @@ async fn the_version_is_shown_to_whoever_can_read() {
 }
 
 #[tokio::test]
+async fn a_newer_release_is_shown_to_whoever_can_read() {
+    let Some(db) = migrated().await else { return };
+    create_user(&db, "ann", "member").await;
+    let latest = |app: axum::Router, session: Option<String>| async move {
+        let request = request("GET", "/api/session", session.as_deref(), None);
+        send(&app, request).await.2["latestVersion"].clone()
+    };
+    let with_release = |reads_require_auth| {
+        let state = state_with(db.pool.clone(), reads_require_auth);
+        state.latest_release.set(Some("99.0.0".into()));
+        http::router(state, None)
+    };
+    let protected = with_release(true);
+    assert_eq!(latest(protected.clone(), None).await, Value::Null);
+    let session = sign_in(&protected, "ann", PASSWORD).await.unwrap();
+    assert_eq!(latest(protected, Some(session)).await, "99.0.0");
+    assert_eq!(latest(with_release(false), None).await, "99.0.0");
+    // Until a check finds one, there's none.
+    let unchecked = http::router(state_with(db.pool.clone(), false), None);
+    assert_eq!(latest(unchecked, None).await, Value::Null);
+}
+
+#[tokio::test]
 async fn a_user_signs_in_reads_and_signs_out() {
     let Some(db) = migrated().await else { return };
     create_user(&db, "ann", "member").await;
@@ -85,7 +108,7 @@ async fn a_user_signs_in_reads_and_signs_out() {
     let (_, _, status) = send(&app, request("GET", "/api/session", None, None)).await;
     assert_eq!(
         status,
-        json!({ "user": null, "authenticated": false, "readsRequireAuth": true, "version": null })
+        json!({ "user": null, "authenticated": false, "readsRequireAuth": true, "version": null, "latestVersion": null })
     );
     assert_eq!(
         send(&app, request("GET", "/api/rules", None, None)).await.0,

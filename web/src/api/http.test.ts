@@ -102,6 +102,13 @@ describe('the HTTP API client', () => {
     expect(shell.isAdmin).toBe(true)
     expect(shell.org.projectCount).toBeNull()
     expect(shell.version).toBe('1.2.3')
+    // A server from before the update check doesn't say.
+    expect(shell.latestVersion).toBeNull()
+  })
+
+  it("passes on the newer release the server's update check found", async () => {
+    const { fn } = fakeFetch((url) => json(url.endsWith('/session') ? { user: null, authenticated: false, readsRequireAuth: false, version: '1.2.3', latestVersion: '1.3.0' } : page))
+    expect((await createHttpApi('/api', fn).shell()).latestVersion).toBe('1.3.0')
   })
 
   it('signs in with username and password, and manages users', async () => {

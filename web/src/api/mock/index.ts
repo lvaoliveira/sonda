@@ -19,6 +19,8 @@ export interface MockOptions {
   /** Start signed out, to exercise the sign-in page. */
   signedIn?: boolean
   readsRequireAuth?: boolean
+  /** A newer release, as the server's update check would report it. */
+  latestVersion?: string
   /** Start without a GitHub App, to exercise creating one. */
   githubApp?: boolean
 }
@@ -140,7 +142,7 @@ function mockState(latency: number, options: MockOptions) {
   /** As the server: findings of a rule the server turned off leave lists. */
   const counted = () => issues.filter((i) => !ruleSettings.off(i.rule, i.project))
   const signedIn = options.signedIn ?? true
-  const session: Session = { user: signedIn ? users[0] : null, authenticated: signedIn, readsRequireAuth: options.readsRequireAuth ?? false, version: '0.1.0' }
+  const session: Session = { user: signedIn ? users[0] : null, authenticated: signedIn, readsRequireAuth: options.readsRequireAuth ?? false, version: '0.1.0', latestVersion: options.latestVersion ?? null }
   const asUser = (u: UserRow): User => ({ id: u.id, username: u.username, displayName: u.displayName, role: u.role, disabled: u.disabled })
   const findUser = (id: number) => {
     const user = users.find((u) => u.id === id)
@@ -168,6 +170,7 @@ function mockState(latency: number, options: MockOptions) {
     counts: { projects: 312, components: 611, issues: 1342, security: 23 },
     me: session.user?.username ?? null,
     version: session.version,
+    latestVersion: session.latestVersion,
   })
 
   const findIssue = (id: number) => {

@@ -23,6 +23,7 @@ import { useSessionActions } from '@/api/session'
 import type { NavCounts } from '@/api/types'
 import { compactCount } from '@/lib/format'
 import { useTheme } from '@/lib/theme'
+import { UpdateNotice } from './UpdateNotice'
 
 interface NavItem {
   to: string
@@ -281,6 +282,7 @@ export function AppShell({
             </button>
           </header>
           <main className="box-border flex w-full max-w-[1560px] min-w-0 flex-1 flex-col gap-5 px-4 pt-5 pb-8 min-[900px]:px-6 min-[900px]:pt-7">
+            <UpdateNotice latest={data?.latestVersion} current={data?.version} />
             {project && <ProjectTabs project={project} />}
             {tabs}
             {children}

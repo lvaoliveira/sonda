@@ -1,5 +1,5 @@
-//! Infrastructure: the opt-in sync of advisories from OSV (ADR-0009), the
-//! server's only outbound connection. Off unless SONDA_ADVISORY_SYNC=true.
+//! Infrastructure: the opt-in sync of advisories from OSV (ADR-0009). Off
+//! unless SONDA_ADVISORY_SYNC=true.
 //!
 //! Per ecosystem, OSV publishes `modified_id.csv`, newest first. The sync
 //! reads it down to the last time it fully imported, then fetches only the
@@ -89,13 +89,7 @@ type Changes = (Option<String>, Vec<(String, String)>, Vec<String>);
 /// Blocking: reads the ecosystem's index and fetches the records changed
 /// after `since`.
 fn fetch_changes(base: &str, ecosystem: &str, since: Option<&str>) -> anyhow::Result<Changes> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_connect(Some(Duration::from_secs(10)))
-        .timeout_global(Some(Duration::from_secs(600)))
-        .max_redirects(0)
-        .user_agent(concat!("sonda-server/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .into();
+    let agent = agent(Duration::from_secs(600));
     let index_url = format!("{base}/{ecosystem}/modified_id.csv");
     let index = get(&agent, &index_url, MAX_INDEX_BYTES)?;
     let changed = changed_since(&index, since);
@@ -151,7 +145,20 @@ fn fetch_queued(
     }
 }
 
-fn get(agent: &ureq::Agent, url: &str, max: u64) -> anyhow::Result<String> {
+/// The client for a source the server reads from (this sync's, and the
+/// update check's): no redirects, and at most `timeout` per request.
+pub(crate) fn agent(timeout: Duration) -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(10)))
+        .timeout_global(Some(timeout))
+        .max_redirects(0)
+        .user_agent(concat!("sonda-server/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .into()
+}
+
+/// A GET's body, as text of at most `max` bytes.
+pub(crate) fn get(agent: &ureq::Agent, url: &str, max: u64) -> anyhow::Result<String> {
     let mut response = agent.get(url).call()?;
     let mut text = String::new();
     response
