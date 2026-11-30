@@ -104,7 +104,20 @@
   `ruby/ssrf`, `ruby/code-injection` and `ruby/xss`, from `params`, `cookies`
   and `request`, through the methods of the file and, by their class and its
   parents, across files. Cross-site scripting is built for PHP, Ruby, C#,
-  Python and JavaScript and TypeScript: `cs/xss` follows a request's value
+  Java, Python and JavaScript and TypeScript: `java/xss` follows a request's
+  value into what a servlet writes (`response.getWriter().println`, a
+  `PrintWriter` or `ServletOutputStream` made from the response, `printf`'s
+  arguments, also as an array), a `ResponseEntity`'s text body, and the text a
+  `@ResponseBody` method or a `@RestController` returns when it builds it
+  (`"<p>" + name`; a bare name or an object, which is JSON, isn't judged),
+  unless the response is typed other than HTML (`setContentType`,
+  `contentType(..)`, `produces`); `HtmlUtils.htmlEscape`, `Encode.forHtml`,
+  `StringEscapeUtils` and a `replace` that writes an entity clear it. On the
+  OWASP Benchmark's 455 XSS cases it finds 82% of the 246 real ones and flags
+  41% of the 209 safe ones, whose safety is a constant condition or a list
+  index, which this model doesn't see (the Java SQL rule: 83% and 66%); on
+  WebGoat, Tomcat, Spring Framework, Jenkins and Keycloak it reports two
+  findings, both Keycloak's test servlet printing a SAML response. `cs/xss` follows a request's value
   into `Content(x, "text/html")` (a `Content(x)` is text), `Results.Content`
   and `Results.Text` with an HTML type, and `Response.WriteAsync(x)` in a
   method that sets no other content type; `WebUtility.HtmlEncode`,
