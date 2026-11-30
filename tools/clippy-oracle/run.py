@@ -115,14 +115,21 @@ def finding(line):
     """(rule, file, line) of the lint on one line of Cargo's JSON output, or None."""
     msg = message(line)
     code = ((msg or {}).get('code') or {}).get('code', '')
-    rule = RULE_OF.get(code[8:]) if code.startswith('clippy::') else None
-    # S1858's lint, string_to_string, is now part of implicit_clone, which
-    # also reports `to_owned`, `to_vec` and others: the rule is `to_string`'s.
-    if code == 'clippy::implicit_clone' and '`to_string`' not in msg['message']:
-        rule = None
+    rule = rule_of(code, msg)
     primary = next((sp for sp in msg['spans'] if sp['is_primary']), None) if rule else None
     primary = in_crate(primary) if primary else None
     return (rule, primary['file_name'], primary['line_start']) if primary else None
+
+
+def rule_of(code, msg):
+    """The sonda rule a Clippy lint code is, if any."""
+    if not code.startswith('clippy::'):
+        return None
+    # S1858's lint, string_to_string, is now part of implicit_clone, which
+    # also reports `to_owned`, `to_vec` and others: the rule is `to_string`'s.
+    if code == 'clippy::implicit_clone' and '`to_string`' not in msg['message']:
+        return None
+    return RULE_OF.get(code[8:])
 
 
 def in_crate(span):

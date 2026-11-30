@@ -411,83 +411,89 @@ const BLANKET_METHODS: &[&str] = &["clone", "to_owned", "to_string"];
 /// references, which the blanket methods take; `lines()` and `split()` give
 /// `&str`; `chars()` gives `char`s, which its methods take by value.
 fn redundant_method_closure(closure: Node, src: &[u8]) -> bool {
-    if closure.child_by_field_name("return_type").is_some() {
-        return false;
-    }
-    let (Some(params), Some(body)) = (
-        closure.child_by_field_name("parameters"),
-        closure.child_by_field_name("body"),
+    let (Some(name), Some(source)) = (
+        method_called_on_parameter(closure, src),
+        items_source(closure, src),
     ) else {
         return false;
     };
+    item_methods(source, src).is_some_and(|methods| methods.iter().any(|m| m.as_bytes() == name))
+}
+
+/// The method a closure `|x| x.method()` calls, with no arguments, a return
+/// type or a turbofish (but `parse::<T>`).
+fn method_called_on_parameter<'a>(closure: Node, src: &'a [u8]) -> Option<&'a [u8]> {
+    if closure.child_by_field_name("return_type").is_some() {
+        return None;
+    }
+    let params = closure.child_by_field_name("parameters")?;
+    let body = closure
+        .child_by_field_name("body")
+        .filter(|b| b.kind() == "call_expression" && arguments(*b).is_empty())?;
     let mut c = params.walk();
     let params: Vec<Node> = params.named_children(&mut c).collect();
     let [param] = params.as_slice() else {
-        return false;
+        return None;
     };
-    if param.kind() != "identifier"
-        || body.kind() != "call_expression"
-        || !arguments(body).is_empty()
-    {
-        return false;
-    }
-    let (Some(name), Some(on)) = (method(body), receiver(body)) else {
-        return false;
-    };
-    let name = text(name, src);
+    let on = receiver(body)?;
+    let name = text(method(body)?, src);
     let turbofish = body
         .child_by_field_name("function")
         .is_some_and(|f| f.kind() == "generic_function");
-    if on.kind() != "identifier"
-        || text(on, src) != text(*param, src)
-        || (turbofish && name != b"parse")
-    {
-        return false;
-    }
-    let Some(adapter) = closure
+    (param.kind() == "identifier"
+        && on.kind() == "identifier"
+        && text(on, src) == text(*param, src)
+        && (!turbofish || name == b"parse"))
+        .then_some(name)
+}
+
+/// The call whose items reach a closure, which is the only argument of an
+/// adapter passing them by value: `v.iter()` in `v.iter().rev().map(|x| ..)`.
+fn items_source<'t>(closure: Node<'t>, src: &[u8]) -> Option<Node<'t>> {
+    let adapter = closure
         .parent()
         .filter(|a| a.kind() == "arguments" && a.named_child_count() == 1)
         .and_then(|a| a.parent())
-        .filter(|a| method_is(*a, src, BY_VALUE_ADAPTERS))
-    else {
-        return false;
-    };
+        .filter(|a| method_is(*a, src, BY_VALUE_ADAPTERS))?;
     let mut source = receiver(adapter);
     while let Some(s) =
         source.filter(|s| s.kind() == "call_expression" && method_is(*s, src, SAME_ITEMS))
     {
         source = receiver(s);
     }
-    let Some(source) = source.filter(|s| s.kind() == "call_expression") else {
-        return false;
-    };
-    // A map's `iter()` gives `(&K, &V)` tuples by value, which `clone`
-    // takes by reference.
-    let of_map = || {
-        receiver(source)
-            .filter(|r| r.kind() == "identifier" && !rebound(*r, src))
-            .is_some_and(|r| {
-                declaration(r, src)
-                    .and_then(|(ty, _)| ty)
-                    .and_then(|t| type_name(t, src))
-                    .is_some_and(|name| name.ends_with(b"Map"))
-            })
-    };
-    let methods: &[&str] = if method_is(source, src, &["iter", "keys", "values", "as_ref"])
+    source.filter(|s| s.kind() == "call_expression")
+}
+
+/// The methods that take the items `source` gives as they are.
+fn item_methods(source: Node, src: &[u8]) -> Option<&'static [&'static str]> {
+    if method_is(source, src, &["iter", "keys", "values", "as_ref"])
         && arguments(source).is_empty()
-        && !(method_is(source, src, &["iter"]) && of_map())
+        && !(method_is(source, src, &["iter"]) && of_a_map(source, src))
     {
-        BLANKET_METHODS
+        Some(BLANKET_METHODS)
     } else if method_is(source, src, &["as_deref"]) {
-        &["to_string", "to_owned"]
+        Some(&["to_string", "to_owned"])
     } else if method_is(source, src, STR_SOURCES) {
-        STR_METHODS
+        Some(STR_METHODS)
     } else if method_is(source, src, &["chars"]) {
-        CHAR_METHODS
+        Some(CHAR_METHODS)
     } else {
-        return false;
-    };
-    methods.iter().any(|m| m.as_bytes() == name)
+        None
+    }
+}
+
+/// Whether a method is called on a local declared as a map: a map's
+/// `iter()` gives `(&K, &V)` tuples by value, which `clone` takes by
+/// reference.
+fn of_a_map(call: Node, src: &[u8]) -> bool {
+    receiver(call)
+        .filter(|r| r.kind() == "identifier" && !rebound(*r, src))
+        .is_some_and(|r| {
+            declaration(r, src)
+                .and_then(|(ty, _)| ty)
+                .and_then(|t| type_name(t, src))
+                .is_some_and(|name| name.ends_with(b"Map"))
+        })
 }
 
 // ---------------------------------------------------------------- to_string
@@ -717,70 +723,73 @@ fn regex_type(path: Node, src: &[u8]) -> Option<(&'static str, bool)> {
 fn imports(at: Node, src: &[u8]) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for u in descendants(root(at), &["function_item"]) {
-        if u.kind() != "use_declaration" {
-            continue;
-        }
-        let mut stack: Vec<(Node, String)> = u
+        if let Some(argument) = u
             .child_by_field_name("argument")
-            .map(|a| (a, String::new()))
-            .into_iter()
-            .collect();
-        while let Some((n, prefix)) = stack.pop() {
-            let join = |p: &str| {
-                if prefix.is_empty() {
-                    p.to_string()
-                } else {
-                    format!("{prefix}::{p}")
-                }
-            };
-            let squeezed = |n: Node| -> String {
-                String::from_utf8_lossy(text(n, src))
-                    .chars()
-                    .filter(|c| !c.is_whitespace())
-                    .collect()
-            };
-            match n.kind() {
-                "identifier" | "scoped_identifier" => {
-                    let full = join(squeezed(n).trim_start_matches("::"));
-                    let local = full.rsplit("::").next().unwrap_or_default().to_string();
-                    out.push((local, full));
-                }
-                "use_as_clause" => {
-                    if let (Some(p), Some(a)) = (
-                        n.child_by_field_name("path"),
-                        n.child_by_field_name("alias"),
-                    ) {
-                        out.push((squeezed(a), join(squeezed(p).trim_start_matches("::"))));
-                    }
-                }
-                "use_wildcard" => {
-                    let full = squeezed(n);
-                    let base = full
-                        .trim_end_matches('*')
-                        .trim_end_matches("::")
-                        .trim_start_matches("::");
-                    out.push(("*".to_string(), join(base)));
-                }
-                "scoped_use_list" => {
-                    let p = n
-                        .child_by_field_name("path")
-                        .map(|p| join(squeezed(p).trim_start_matches("::")))
-                        .unwrap_or(prefix.clone());
-                    if let Some(list) = n.child_by_field_name("list") {
-                        stack.push((list, p));
-                    }
-                }
-                "use_list" => {
-                    let mut c = n.walk();
-                    for child in n.named_children(&mut c) {
-                        stack.push((child, prefix.clone()));
-                    }
-                }
-                _ => {}
-            }
+            .filter(|_| u.kind() == "use_declaration")
+        {
+            use_tree(argument, src, &mut out);
         }
     }
     out
+}
+
+/// The names one `use` brings in, into `out`.
+fn use_tree(argument: Node, src: &[u8], out: &mut Vec<(String, String)>) {
+    let mut stack: Vec<(Node, String)> = vec![(argument, String::new())];
+    while let Some((n, prefix)) = stack.pop() {
+        match n.kind() {
+            "identifier" | "scoped_identifier" => {
+                let full = joined(&prefix, &squeezed(n, src));
+                let local = full.rsplit("::").next().unwrap_or_default().to_string();
+                out.push((local, full));
+            }
+            "use_as_clause" => {
+                if let (Some(p), Some(a)) = (
+                    n.child_by_field_name("path"),
+                    n.child_by_field_name("alias"),
+                ) {
+                    out.push((squeezed(a, src), joined(&prefix, &squeezed(p, src))));
+                }
+            }
+            "use_wildcard" => {
+                let full = squeezed(n, src);
+                let base = full.trim_end_matches('*').trim_end_matches("::");
+                out.push(("*".to_string(), joined(&prefix, base)));
+            }
+            "scoped_use_list" => {
+                let path = n
+                    .child_by_field_name("path")
+                    .map_or_else(|| prefix.clone(), |p| joined(&prefix, &squeezed(p, src)));
+                stack.extend(n.child_by_field_name("list").map(|l| (l, path)));
+            }
+            "use_list" => {
+                let mut c = n.walk();
+                stack.extend(
+                    n.named_children(&mut c)
+                        .map(|child| (child, prefix.clone())),
+                );
+            }
+            _ => {}
+        }
+    }
+}
+
+/// `prefix::path`, without a leading `::`.
+fn joined(prefix: &str, path: &str) -> String {
+    let path = path.trim_start_matches("::");
+    if prefix.is_empty() {
+        path.to_string()
+    } else {
+        format!("{prefix}::{path}")
+    }
+}
+
+/// A node's text without whitespace.
+fn squeezed(n: Node, src: &[u8]) -> String {
+    String::from_utf8_lossy(text(n, src))
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect()
 }
 
 /// The string a constant expression has: a literal, a `const` or `static`
@@ -893,8 +902,26 @@ fn branches_sharing_code<'t, 's>(node: Node<'t>, src: &'s [u8]) -> Option<Node<'
     if node.parent().is_some_and(|p| p.kind() == "else_clause") {
         return None;
     }
-    // Each branch: its block, and the condition it runs under, if any.
-    let mut chain: Vec<(Node, Option<Node>)> = Vec::new();
+    let chain = if_chain(node)?;
+    let read: HashSet<&'s [u8]> = chain
+        .iter()
+        .filter_map(|(_, c)| *c)
+        .flat_map(|c| identifiers(c, src))
+        .collect();
+    let branches: Vec<Branch> = chain
+        .iter()
+        .map(|(block, condition)| Branch::new(*block, *condition, src))
+        .collect();
+    if shared_start(&branches, &read, src) > 0 {
+        return Some(node);
+    }
+    shared_end(&branches, src)
+}
+
+/// Each block of an `if` chain, and the condition it runs under (none for
+/// the final `else`). None without a final `else`.
+fn if_chain(node: Node) -> Option<Vec<(Node, Option<Node>)>> {
+    let mut chain = Vec::new();
     let mut current = node;
     loop {
         let condition = current.child_by_field_name("condition")?;
@@ -908,45 +935,22 @@ fn branches_sharing_code<'t, 's>(node: Node<'t>, src: &'s [u8]) -> Option<Node<'
         match next.kind() {
             "block" => {
                 chain.push((next, None));
-                break;
+                return Some(chain);
             }
             "if_expression" => current = next,
             _ => return None,
         }
     }
-    let conditions: Vec<Node> = chain.iter().filter_map(|(_, c)| *c).collect();
-    // With the names its own `if let` binds.
-    let blocks: Vec<(Node, HashSet<&'s [u8]>)> = chain
-        .iter()
-        .map(|(block, condition)| {
-            let bound = condition
-                .map(|c| descendants(c, &["closure_expression"]))
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|n| n.kind() == "let_condition")
-                .filter_map(|l| l.child_by_field_name("pattern"))
-                .flat_map(|p| identifiers(p, src))
-                .collect();
-            (*block, bound)
-        })
-        .collect();
-    let branches: Vec<Branch> = blocks
-        .iter()
-        .map(|(block, bound)| {
-            let (statements, value) = statements_and_value(*block);
-            Branch {
-                statements,
-                value,
-                bound: bound.clone(),
-            }
-        })
-        .collect();
-    let read: HashSet<&'s [u8]> = conditions
-        .iter()
-        .flat_map(|c| identifiers(*c, src))
-        .collect();
-    let (first, rest) = branches.split_first()?;
-    let start = (0..first.statements.len())
+}
+
+/// How many statements every branch starts with: the same text, using no
+/// name its own `if let` binds, and not changing a local the conditions
+/// read.
+fn shared_start(branches: &[Branch], read: &HashSet<&[u8]>, src: &[u8]) -> usize {
+    let Some((first, rest)) = branches.split_first() else {
+        return 0;
+    };
+    (0..first.statements.len())
         .take_while(|&i| {
             // The text first: it fails fastest.
             rest.iter().all(|b| {
@@ -956,12 +960,15 @@ fn branches_sharing_code<'t, 's>(node: Node<'t>, src: &'s [u8]) -> Option<Node<'
             }) && branches
                 .iter()
                 .all(|b| !uses_any(b.statements[i], &b.bound, src))
-                && !mutates_any(first.statements[i], &read, src)
+                && !mutates_any(first.statements[i], read, src)
         })
-        .count();
-    if start > 0 {
-        return Some(node);
-    }
+        .count()
+}
+
+/// The first of the statements, or the value, every branch ends with that
+/// can move after the `if`, in the last branch.
+fn shared_end<'t>(branches: &[Branch<'t, '_>], src: &[u8]) -> Option<Node<'t>> {
+    let (first, rest) = branches.split_first()?;
     let values_equal = match first.value {
         None => rest.iter().all(|b| b.value.is_none()),
         Some(v0) => rest
@@ -982,26 +989,34 @@ fn branches_sharing_code<'t, 's>(node: Node<'t>, src: &'s [u8]) -> Option<Node<'
     if end == 0 && first.value.is_none() {
         return None;
     }
-    // How many of the shared end statements stay: they use a name the
-    // branch binds before them, which differs between branches.
-    let bound_before = |b: &Branch<'t, 's>, kept: usize| -> HashSet<&'s [u8]> {
-        let mut names = b.bound.clone();
-        names.extend(
-            b.statements[..b.statements.len() - end + kept]
-                .iter()
-                .flat_map(|s| declared_names(*s, src)),
-        );
-        names
-    };
-    // One pass per branch: a statement that stays keeps those before it,
-    // whose names the ones after it then can't use either. Another branch
-    // keeping more can make this one keep more, so until none changes; each
-    // round only grows `kept`, so it ends.
+    let kept = kept_at_end(branches, end, src);
+    // A value that can't move keeps everything before it in the branch.
+    if branches.iter().any(|b| {
+        b.value
+            .is_some_and(|v| uses_any(v, &b.bound_before(end - kept, src), src))
+    }) {
+        return None;
+    }
+    let last = branches.last()?;
+    if kept < end {
+        Some(last.statements[last.statements.len() - (end - kept)])
+    } else {
+        last.value
+    }
+}
+
+/// How many of the `end` statements the branches share at their end stay:
+/// they use a name the branch binds before them, which differs between
+/// branches. One pass per branch: a statement that stays keeps those before
+/// it, whose names the ones after it then can't use either. Another branch
+/// keeping more can make this one keep more, so until none changes; each
+/// round only grows `kept`, so it ends.
+fn kept_at_end(branches: &[Branch], end: usize, src: &[u8]) -> usize {
     let mut kept = 0;
     loop {
         let before = kept;
-        for b in &branches {
-            let mut names = bound_before(b, kept);
+        for b in branches {
+            let mut names = b.bound_before(end - kept, src);
             let split = b.statements.len() - end;
             for (j, s) in b.statements[split..].iter().enumerate().skip(kept) {
                 if uses_any(*s, &names, src) {
@@ -1015,21 +1030,8 @@ fn branches_sharing_code<'t, 's>(node: Node<'t>, src: &'s [u8]) -> Option<Node<'
             }
         }
         if kept == before {
-            break;
+            return kept;
         }
-    }
-    // A value that can't move keeps everything before it in the branch.
-    if branches.iter().any(|b| {
-        b.value
-            .is_some_and(|v| uses_any(v, &bound_before(b, kept), src))
-    }) {
-        return None;
-    }
-    let last = branches.last()?;
-    if kept < end {
-        Some(last.statements[last.statements.len() - (end - kept)])
-    } else {
-        last.value
     }
 }
 
@@ -1039,6 +1041,37 @@ struct Branch<'t, 's> {
     value: Option<Node<'t>>,
     /// What its own `if let` binds.
     bound: HashSet<&'s [u8]>,
+}
+
+impl<'t, 's> Branch<'t, 's> {
+    fn new(block: Node<'t>, condition: Option<Node<'t>>, src: &'s [u8]) -> Self {
+        let bound = condition
+            .map(|c| descendants(c, &["closure_expression"]))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|n| n.kind() == "let_condition")
+            .filter_map(|l| l.child_by_field_name("pattern"))
+            .flat_map(|p| identifiers(p, src))
+            .collect();
+        let (statements, value) = statements_and_value(block);
+        Branch {
+            statements,
+            value,
+            bound,
+        }
+    }
+
+    /// The names it binds before its last `moving` statements: its `if let`'s
+    /// and its `let`s'.
+    fn bound_before(&self, moving: usize, src: &'s [u8]) -> HashSet<&'s [u8]> {
+        let mut names = self.bound.clone();
+        names.extend(
+            self.statements[..self.statements.len() - moving]
+                .iter()
+                .flat_map(|s| declared_names(*s, src)),
+        );
+        names
+    }
 }
 
 /// A `match` ending its block, with two arms or more, each a block ending
@@ -1362,70 +1395,76 @@ fn is_zero_sized(ty: Node, src: &[u8], depth: u8) -> bool {
     if depth > MAX_DEPTH {
         return false;
     }
-    let all = |n: Node| {
-        let mut c = n.walk();
-        let types: Vec<Node> = n
-            .named_children(&mut c)
-            .filter(|t| !t.kind().ends_with("comment"))
-            .collect();
-        types.into_iter().all(|t| is_zero_sized(t, src, depth + 1))
-    };
     match ty.kind() {
         "unit_type" => true,
-        "tuple_type" => all(ty),
+        "tuple_type" => all_zero_sized(ty, src, depth),
         "array_type" => ty
             .child_by_field_name("length")
             .is_some_and(|l| is_integer(l, src, 0)),
-        "generic_type" | "scoped_type_identifier" | "type_identifier" => {
-            let Some(name) = type_name(ty, src) else {
-                return false;
-            };
-            if matches!(name, b"PhantomData" | b"PhantomPinned") {
-                return true;
+        "generic_type" => type_name(ty, src).is_some_and(|n| n == b"PhantomData"),
+        "scoped_type_identifier" | "type_identifier" => match type_name(ty, src) {
+            Some(b"PhantomData" | b"PhantomPinned") => true,
+            Some(name) => declared_zero_sized(ty, name, src, depth),
+            None => false,
+        },
+        _ => false,
+    }
+}
+
+/// Whether every type under a node is zero-sized: a tuple's, a tuple
+/// struct's.
+fn all_zero_sized(n: Node, src: &[u8], depth: u8) -> bool {
+    let mut c = n.walk();
+    let types: Vec<Node> = n
+        .named_children(&mut c)
+        .filter(|t| !t.kind().ends_with("comment"))
+        .collect();
+    types.into_iter().all(|t| is_zero_sized(t, src, depth + 1))
+}
+
+/// Whether the one struct or enum the file declares by this name has no
+/// data.
+fn declared_zero_sized(at: Node, name: &[u8], src: &[u8], depth: u8) -> bool {
+    let structs = items_named(at, "struct_item", name, src);
+    let enums = items_named(at, "enum_item", name, src);
+    match (structs.as_slice(), enums.as_slice()) {
+        ([s], []) => match s.child_by_field_name("body") {
+            None => true,
+            Some(body) if body.kind() == "field_declaration_list" => {
+                let mut c = body.walk();
+                let fields: Vec<Node> = body
+                    .named_children(&mut c)
+                    .filter(|f| f.kind() == "field_declaration")
+                    .collect();
+                fields.into_iter().all(|f| {
+                    f.child_by_field_name("type")
+                        .is_some_and(|t| is_zero_sized(t, src, depth + 1))
+                })
             }
-            if ty.kind() == "generic_type" {
-                return false;
-            }
-            let structs = items_named(ty, "struct_item", name, src);
-            let enums = items_named(ty, "enum_item", name, src);
-            match (structs.as_slice(), enums.as_slice()) {
-                ([s], []) => match s.child_by_field_name("body") {
-                    None => true,
-                    Some(body) if body.kind() == "field_declaration_list" => {
-                        let mut c = body.walk();
-                        let fields: Vec<Node> = body
-                            .named_children(&mut c)
-                            .filter(|f| f.kind() == "field_declaration")
-                            .collect();
-                        fields.into_iter().all(|f| {
-                            f.child_by_field_name("type")
-                                .is_some_and(|t| is_zero_sized(t, src, depth + 1))
-                        })
-                    }
-                    Some(body) => all(body),
-                },
-                ([], [e]) => {
-                    let repr = e.prev_named_sibling().is_some_and(|a| {
-                        a.kind() == "attribute_item"
-                            && text(a, src).windows(4).any(|w| w == b"repr")
-                    });
-                    let Some(body) = e.child_by_field_name("body") else {
-                        return false;
-                    };
-                    let mut c = body.walk();
-                    let variants: Vec<Node> = body
-                        .named_children(&mut c)
-                        .filter(|v| v.kind() == "enum_variant")
-                        .collect();
-                    match variants.as_slice() {
-                        [] => true,
-                        [v] => !repr && v.child_by_field_name("body").is_none(),
-                        _ => false,
-                    }
-                }
-                _ => false,
-            }
-        }
+            Some(body) => all_zero_sized(body, src, depth),
+        },
+        ([], [e]) => enum_without_data(*e, src),
+        _ => false,
+    }
+}
+
+/// No variants, or one without fields and without a `repr` giving it an
+/// integer.
+fn enum_without_data(e: Node, src: &[u8]) -> bool {
+    let repr = e.prev_named_sibling().is_some_and(|a| {
+        a.kind() == "attribute_item" && text(a, src).windows(4).any(|w| w == b"repr")
+    });
+    let Some(body) = e.child_by_field_name("body") else {
+        return false;
+    };
+    let mut c = body.walk();
+    let variants: Vec<Node> = body
+        .named_children(&mut c)
+        .filter(|v| v.kind() == "enum_variant")
+        .collect();
+    match variants.as_slice() {
+        [] => true,
+        [v] => !repr && v.child_by_field_name("body").is_none(),
         _ => false,
     }
 }
