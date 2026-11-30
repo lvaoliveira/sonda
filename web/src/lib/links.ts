@@ -47,6 +47,14 @@ export function componentLabel(path: string): string {
   return path === '.' ? '(root)' : `${path}/`
 }
 
+/** A release's notes on GitHub. */
+export function releaseNotesUrl(version: string): string {
+  return `https://github.com/lvaoliveira/sonda/releases/tag/v${encodeURIComponent(version)}`
+}
+
+/** How to upgrade a server. */
+export const UPGRADE_DOCS_URL = 'https://github.com/lvaoliveira/sonda/blob/main/docs/server.md#upgrading'
+
 /**
  * Sonda's form for reporting a false positive, with the rule and the server's
  * version filled in. Only these two: the code, and anything else, is for the

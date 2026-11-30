@@ -302,9 +302,10 @@ server's gate.
 - **Credentials:** encryption at rest, the narrowest scopes each forge
   allows, rotation, and never returning them from the API. Shared with
   AI auto-fix, so they're designed once.
-- **Outbound connections are opt-in.** Today the server makes none unless
-  advisory sync is turned on; a deployment without a connection stays
-  that way.
+- **Outbound connections are opt-in.** Besides the update check, which
+  only reads GitHub's latest release ([ADR-0035](adr/0035-update-check.md)),
+  the server makes none unless advisory sync is turned on; a deployment
+  without a connection stays that way.
 - **Pull requests from forks:** CI for a fork's pull request usually has
   no secrets, so it can't upload with a project token. Built as two
   workflows: the scan on GitHub's runner without secrets, saved as an

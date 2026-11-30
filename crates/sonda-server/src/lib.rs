@@ -43,6 +43,7 @@ pub mod store;
 pub mod stored_secrets;
 pub mod throttle;
 pub mod tokens;
+pub mod update_check;
 pub mod users;
 
 use anyhow::{Context, Result};
@@ -59,6 +60,11 @@ pub async fn run(config: Config) -> Result<()> {
     if let Some(base_url) = config.advisory_sync {
         tracing::info!(source = %base_url, "syncing advisories daily");
         spawn_advisory_sync(pool.clone(), base_url, metrics.clone());
+    }
+    let latest_release = std::sync::Arc::new(update_check::Latest::default());
+    if let Some(url) = config.update_check {
+        tracing::info!(source = %url, "checking for a newer release daily");
+        spawn_update_check(url, latest_release.clone());
     }
     spawn_pull_request_cleanup(pool.clone());
     if let Some(days) = config.thin_analyses_after_days {
@@ -100,6 +106,7 @@ pub async fn run(config: Config) -> Result<()> {
         metrics: metrics.clone(),
         github,
         cookie,
+        latest_release,
     };
     let app = http::router(state, config.web_dir.as_deref());
     let listener = TcpListener::bind(config.listen)
@@ -181,6 +188,23 @@ fn spawn_advisory_sync(
                 }
             }
             tokio::time::sleep(advisory_sync::INTERVAL).await;
+        }
+    });
+}
+
+/// Checks for a newer release at `url` now, then every `update_check::INTERVAL`.
+fn spawn_update_check(url: String, latest: std::sync::Arc<update_check::Latest>) {
+    tokio::spawn(async move {
+        loop {
+            match update_check::check_once(&url, &latest).await {
+                Ok(Some(version)) => tracing::info!(version, "a newer release is out"),
+                Ok(None) => {}
+                Err(e) => tracing::warn!(
+                    error = %e,
+                    "couldn't check for a newer release (SONDA_UPDATE_CHECK=false turns this off); retrying later"
+                ),
+            }
+            tokio::time::sleep(update_check::INTERVAL).await;
         }
     });
 }

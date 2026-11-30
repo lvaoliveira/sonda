@@ -69,6 +69,8 @@ async fn run_serves_the_api_and_metrics_and_stops_on_sigterm() {
         thin_analyses_after_days: Some(30),
         // Nothing answers there: the sync logs its failure and goes on.
         advisory_sync: Some("http://127.0.0.1:9".into()),
+        // Never GitHub from a test; this one fails the same way.
+        update_check: Some("http://127.0.0.1:9".into()),
         ..base
     };
     let server = tokio::spawn(sonda_server::run(config));

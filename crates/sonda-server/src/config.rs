@@ -27,12 +27,16 @@ pub struct Config {
     /// Where to sync advisories from daily, when SONDA_ADVISORY_SYNC=true
     /// (ADR-0009); `None` keeps the server from connecting out.
     pub advisory_sync: Option<String>,
+    /// Where to check daily for a newer release (ADR-0035): GitHub's, unless
+    /// SONDA_UPDATE_CHECK=false; `None` keeps the server from asking.
+    pub update_check: Option<String>,
     /// Where to serve `GET /metrics` (ADR-0019); `None`, the default, serves
     /// no metrics. Never the API's address: metrics are unauthenticated.
     pub metrics_listen: Option<SocketAddr>,
     /// The GitHub App that decorates pull requests (ADR-0021), when
     /// configured; one created from the web app is stored instead
-    /// (ADR-0024). With neither, the server doesn't call GitHub.
+    /// (ADR-0024). With neither, the server doesn't call GitHub's API but
+    /// for the update check.
     pub github: Option<crate::github::App>,
     /// GitHub's API (SONDA_GITHUB_API_URL), for either kind of App.
     pub github_api: String,
@@ -110,6 +114,7 @@ impl Config {
             web_dir,
             admin,
             advisory_sync: advisory_sync(env)?,
+            update_check: update_check(env)?,
             metrics_listen: None,
             github: github(env)?,
             github_api: github_api(env)?,
@@ -144,18 +149,48 @@ pub fn thin_analyses_after_days(env: &dyn Env) -> Result<Option<i32>> {
 /// The advisory sync's base URL: off unless SONDA_ADVISORY_SYNC is `true`;
 /// SONDA_ADVISORY_SYNC_URL overrides OSV's (an HTTPS mirror, say).
 pub fn advisory_sync(env: &dyn Env) -> Result<Option<String>> {
-    let url = || {
-        let url = env
-            .var("SONDA_ADVISORY_SYNC_URL")
-            .unwrap_or_else(|| crate::advisory_sync::DEFAULT_BASE_URL.into());
-        crate::advisory_sync::check_base_url(&url)
-            .map_err(|e| anyhow::anyhow!("SONDA_ADVISORY_SYNC_URL: {e}"))
+    outbound(
+        env,
+        "SONDA_ADVISORY_SYNC",
+        false,
+        crate::advisory_sync::DEFAULT_BASE_URL,
+    )
+}
+
+/// The update check's URL: on unless SONDA_UPDATE_CHECK is `false`;
+/// SONDA_UPDATE_CHECK_URL overrides GitHub's (a mirror, or a test's).
+pub fn update_check(env: &dyn Env) -> Result<Option<String>> {
+    outbound(
+        env,
+        "SONDA_UPDATE_CHECK",
+        true,
+        crate::update_check::DEFAULT_URL,
+    )
+}
+
+/// A connection the server makes out, switched by `switch` (`true` or
+/// `false`, `default` when unset), to `default_url` unless `<switch>_URL`
+/// says where else: HTTPS, or HTTP to this machine.
+fn outbound(
+    env: &dyn Env,
+    switch: &str,
+    default: bool,
+    default_url: &str,
+) -> Result<Option<String>> {
+    let on = match env.var(switch).as_deref() {
+        None | Some("") => default,
+        Some("true") => true,
+        Some("false") => false,
+        Some(other) => bail!("{switch} must be true or false, not {other:?}"),
     };
-    match env.var("SONDA_ADVISORY_SYNC").as_deref() {
-        None | Some("" | "false") => Ok(None),
-        Some("true") => url().map(Some),
-        Some(other) => bail!("SONDA_ADVISORY_SYNC must be true or false, not {other:?}"),
+    if !on {
+        return Ok(None);
     }
+    let name = format!("{switch}_URL");
+    let url = env.var(&name).unwrap_or_else(|| default_url.into());
+    crate::advisory_sync::check_base_url(&url)
+        .map(Some)
+        .map_err(|e| anyhow::anyhow!("{name}: {e}"))
 }
 
 /// The GitHub App (ADR-0021): SONDA_GITHUB_APP_ID and its private key
@@ -414,6 +449,38 @@ mod tests {
         assert_eq!(
             config.public_url.as_deref(),
             Some("http://192.168.1.10:9000")
+        );
+    }
+
+    #[test]
+    fn the_update_check_is_on_unless_turned_off() {
+        let url = ("DATABASE_URL", "postgres://sonda@db/sonda");
+        let check = |extra: &[(&'static str, &'static str)]| {
+            let mut vars = vec![url];
+            vars.extend_from_slice(extra);
+            load(&vars).map(|c| c.update_check)
+        };
+        assert_eq!(
+            check(&[]).unwrap().as_deref(),
+            Some(crate::update_check::DEFAULT_URL)
+        );
+        assert_eq!(check(&[("SONDA_UPDATE_CHECK", "false")]).unwrap(), None);
+        assert!(check(&[("SONDA_UPDATE_CHECK", "no")]).is_err());
+        assert_eq!(
+            check(&[("SONDA_UPDATE_CHECK_URL", "http://127.0.0.1:9/latest")])
+                .unwrap()
+                .as_deref(),
+            Some("http://127.0.0.1:9/latest")
+        );
+        assert!(check(&[("SONDA_UPDATE_CHECK_URL", "http://mirror.example.com")]).is_err());
+        // Turned off, its URL isn't read.
+        assert_eq!(
+            check(&[
+                ("SONDA_UPDATE_CHECK", "false"),
+                ("SONDA_UPDATE_CHECK_URL", "http://mirror.example.com")
+            ])
+            .unwrap(),
+            None
         );
     }
 

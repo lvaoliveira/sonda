@@ -49,6 +49,8 @@ export interface Shell {
   me: string | null
   /** The server's version, shown beside the wordmark. */
   version: string | null
+  /** A newer release than the server, once its update check found one. */
+  latestVersion: string | null
 }
 
 // ---------------------------------------------------------------- overview
@@ -496,6 +498,8 @@ export interface Session {
   readsRequireAuth: boolean
   /** The server's version; null to whoever can't read yet. */
   version: string | null
+  /** A newer release's version, to the same readers; null until the server's update check finds one. */
+  latestVersion: string | null
 }
 
 /** Passwords need at least this many characters (ADR-0006). */

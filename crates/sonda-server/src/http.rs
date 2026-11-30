@@ -39,6 +39,9 @@ pub struct State {
     pub github: Arc<crate::github_app::Connection>,
     /// The session cookie: `Secure` unless SONDA_PLAIN_HTTP.
     pub cookie: session::Cookie,
+    /// A newer release than this server, once the update check found one
+    /// (ADR-0035).
+    pub latest_release: Arc<crate::update_check::Latest>,
 }
 
 pub fn router(state: State, web_dir: Option<&Path>) -> Router {
@@ -307,6 +310,9 @@ struct SessionStatus {
     /// The server's version, for whoever can read; null otherwise, so a
     /// server that requires sign-in doesn't tell strangers what it runs.
     version: Option<&'static str>,
+    /// A newer release's version, to the same readers, once the update
+    /// check found one (ADR-0035); null otherwise.
+    latest_version: Option<String>,
 }
 
 async fn session_status(
@@ -315,6 +321,7 @@ async fn session_status(
 ) -> Result<Json<SessionStatus>, ApiError> {
     let caller = api::caller(&state, &headers).await?;
     let authenticated = !matches!(caller, Caller::Anonymous);
+    let readable = authenticated || !state.reads_require_auth;
     Ok(Json(SessionStatus {
         authenticated,
         user: match caller {
@@ -322,7 +329,8 @@ async fn session_status(
             _ => None,
         },
         reads_require_auth: state.reads_require_auth,
-        version: (authenticated || !state.reads_require_auth).then_some(env!("CARGO_PKG_VERSION")),
+        version: readable.then_some(env!("CARGO_PKG_VERSION")),
+        latest_version: readable.then(|| state.latest_release.newer()).flatten(),
     }))
 }
 
