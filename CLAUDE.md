@@ -62,3 +62,6 @@ cargo run -q -p sonda -- rules --format markdown | diff - docs/rules.md
   `lang.rs` test checks every listed kind exists, and a keyword token can share its text with
   a node kind (`function`), so match on named nodes only.
 - Without `--new-code`, the whole project counts as new code.
+- Changelog entries go in a new file in `changelog.d/` (`<branch>.<section>.md`, see its
+  README), never in `CHANGELOG.md` itself: every PR adding to its top conflicts with the others.
+  `scripts/changelog.sh check` validates them.

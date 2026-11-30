@@ -62,8 +62,10 @@ Please make sure your change also follows these:
 - **Dependencies are rare.** Say in the PR why the standard library or an
   existing dependency isn't enough, and check its license against
   `deny.toml`.
-- **Docs move with the code.** Update README, ARCHITECTURE, the ADRs and
-  `CHANGELOG.md` (under `Unreleased`) when behavior changes.
+- **Docs move with the code.** Update README, ARCHITECTURE and the ADRs
+  when behavior changes, and add a changelog fragment: a file in
+  [`changelog.d/`](changelog.d/README.md), not an edit to `CHANGELOG.md`,
+  so pull requests don't conflict there.
 
 ## A rule that reports what it shouldn't
 
@@ -130,8 +132,8 @@ Rule {
   module's `OFF_BY_DEFAULT`, just above `RULES`, with a comment saying why.
   There is no shared list, so rule PRs don't collide; a test checks that a
   module lists only its own rules.
-- **No rule counts in `CHANGELOG.md`.** `docs/rules.md` has the number,
-  and a count in the changelog conflicts with every other rule PR.
+- **No rule counts in the changelog.** `docs/rules.md` has the number,
+  and a count in an entry is wrong after the next rule PR.
 
 Rules run on every file, including generated and minified ones, so keep
 them linear in the file's size:
@@ -227,8 +229,10 @@ other processes, and say why in a comment.
    every crate shares, and the `sonda-core` requirement beside it, which a
    new minor version no longer satisfies), update both lockfiles (`cargo update -w`, and
    `cargo update --manifest-path fuzz/Cargo.toml -p sonda-core` for the
-   fuzz crate's own), and move `CHANGELOG.md`'s `Unreleased` entries under
-   `## [x.y.z] - date`, with a short summary first. Merge it.
+   fuzz crate's own), and run `scripts/changelog.sh release x.y.z`: it moves
+   the fragments in `changelog.d/` and `CHANGELOG.md`'s `Unreleased` entries
+   under `## [x.y.z] - date` and deletes the fragments. Add a short summary
+   above its headings. Merge it.
 2. Optionally, try it first: tag the merge commit `vx.y.z-rc.1` and push
    that. It runs everything a release does, for real, and publishes a
    pre-release, with the image tagged `x.y.z-rc.1`: try those on a server.
@@ -302,11 +306,11 @@ Dependabot's pull requests, add `SONDA_TOKEN` as a Dependabot secret too.
 
 - Keep each change small and focused, with a message that explains *why*.
 - Mention breaking changes (CLI flags, config keys, report formats, the
-  public library API) in the PR and in `CHANGELOG.md`; what
+  public library API) in the PR and in a changelog fragment; what
   [docs/stability.md](docs/stability.md) promises needs a deprecation first.
 - A change that makes a rule report something new or stop reporting
-  something goes in `CHANGELOG.md` under its own `### Changed rule results`
-  heading, naming the rule, since a new finding can fail someone's gate.
+  something has a `changed-rule-results` fragment, naming the rule, since a
+  new finding can fail someone's gate.
 - Contributions are licensed under MIT OR Apache-2.0, the project's license.
 
 ### Cleaning up after merges
