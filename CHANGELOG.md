@@ -32,6 +32,10 @@ results**.
 
 ### Added
 
+- `py/xss` (ADR-0027): a request's value reaching what a Flask view returns, or Django's
+  `HttpResponse`, FastAPI's and Starlette's `HTMLResponse` and Flask's `Response`, as HTML,
+  within a file and across files. A response typed as JSON or text, `jsonify` and templates
+  aren't sinks.
 - `js/xss` (ADR-0027): a request's value reaching what an Express, Fastify or Koa response
   sends as HTML (`res.send`, `write`, `end`), within a file and across files. A response typed
   as JSON or text, `res.json` and `res.render` aren't sinks.

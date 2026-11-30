@@ -2201,21 +2201,7 @@ impl<'a, 't> Cx<'a, 't> {
                 args.extend(self.keyword_arg(call, "url"));
             }
             if self.kind == SinkKind::Html {
-                // `HttpResponse(x, content_type="application/json")`.
-                let typed = ["content_type", "mimetype"]
-                    .iter()
-                    .filter_map(|k| self.keyword_arg(call, k))
-                    .any(|t| !self.text(t).to_ascii_lowercase().contains("html"));
-                if typed {
-                    return None;
-                }
-                if args.is_empty() {
-                    args.extend(
-                        ["content", "response", "body"]
-                            .iter()
-                            .find_map(|k| self.keyword_arg(call, k)),
-                    );
-                }
+                args = self.html_args(call, args)?;
             }
             return Some((name, args));
         }
@@ -2226,6 +2212,27 @@ impl<'a, 't> Cx<'a, 't> {
             return Some((name, pick_args(positional, Args::First)));
         }
         None
+    }
+
+    /// An HTML response's body, unless it is typed other than HTML
+    /// (`HttpResponse(x, content_type="application/json")`): the argument,
+    /// or the keyword that names it.
+    fn html_args(&self, call: Node<'t>, mut args: Vec<Node<'t>>) -> Option<Vec<Node<'t>>> {
+        let typed = ["content_type", "mimetype"]
+            .iter()
+            .filter_map(|k| self.keyword_arg(call, k))
+            .any(|t| !self.text(t).to_ascii_lowercase().contains("html"));
+        if typed {
+            return None;
+        }
+        if args.is_empty() {
+            args.extend(
+                ["content", "response", "body"]
+                    .iter()
+                    .find_map(|k| self.keyword_arg(call, k)),
+            );
+        }
+        Some(args)
     }
 
     /// `subprocess.run([prog, arg])`: without a shell, only the program is
