@@ -70,10 +70,13 @@ pub(crate) fn analyze(
 ) -> Result<FileAnalysis, FileError> {
     let mut parser = Parser::new();
     parser.set_language(&lang.grammar())?;
-    // Newer Python syntax and Qt's macros, rewritten in place for the
-    // grammar; rules read `src` itself, at the same positions.
+    // Syntax newer than the grammars (Python, TypeScript, Go) and Qt's
+    // macros, rewritten in place for the parser; rules read `src` itself, at
+    // the same positions.
     let parsed = match lang {
         Lang::Python => crate::py_syntax::for_parser(src),
+        Lang::TypeScript | Lang::Tsx => crate::ts_syntax::for_parser(src),
+        Lang::Go => crate::go_syntax::for_parser(src),
         Lang::Cpp => crate::cpp_syntax::for_parser(src),
         _ => std::borrow::Cow::Borrowed(src),
     };

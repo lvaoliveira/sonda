@@ -47,6 +47,7 @@ mod duplication;
 mod error;
 mod gate;
 mod git;
+mod go_syntax;
 mod measures;
 mod newcode;
 mod path_ignore;
@@ -58,6 +59,7 @@ mod rust_suppress;
 mod sandbox;
 mod scanner;
 mod semantic;
+mod ts_syntax;
 mod worker;
 
 pub use error::Error;

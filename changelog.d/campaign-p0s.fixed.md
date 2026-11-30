@@ -10,3 +10,11 @@
   feed, vertical tab, form feed, carriage return and NUL) is skipped with a
   warning, as a file that isn't UTF-8 is: terminal output saved as `.rs`
   made a clean Rust project show 2,344 "bugs".
+- TypeScript the grammar (tree-sitter-typescript 0.23) rejects is rewritten
+  in place for the parser, as newer Python syntax already was: type arguments
+  on a tagged template (``styled.div<Props>`…` ``, ``prisma.$queryRaw<Row[]>`…` ``),
+  `typeof import("./x")` and `import("./x").Type`, `abstract override`, and
+  `export type * from`. Likewise Go 1.26's `new` with a value (`new("x")`,
+  `new(time.Date(...))`) and generic methods. Each left a syntax error in 1 to
+  5% of the files of real projects, with the rules running on the misparsed
+  rest of the file.
