@@ -993,13 +993,15 @@ fn declares_latin1(bytes: &[u8]) -> bool {
     })
 }
 
-/// A C0 control character no source file has a use for: an escape (ANSI
-/// colors in a terminal transcript saved as `.rs`, where every rule then
-/// fires on the garbage) or another byte below space. Tab, line feed,
-/// vertical tab, form feed and carriage return are whitespace; NUL stays,
-/// since a string literal can hold one.
-fn is_control_character(c: char) -> bool {
-    matches!(c, '\u{1}'..='\u{8}' | '\u{e}'..='\u{1f}')
+/// A terminal transcript saved under a source extension (a syntax
+/// highlighter's expected output, say): valid UTF-8 with an ANSI escape
+/// sequence (`ESC [`) on most lines, where every statement-level rule then
+/// fires on the garbage. A source file holding a few escapes in string
+/// literals (a test of a terminal logger, a shell script's colors) is not
+/// one: at least ten sequences, and one for every ten lines.
+fn is_terminal_output(src: &str) -> bool {
+    let sequences = src.matches("\u{1b}[").count();
+    sequences >= 10 && sequences * 10 >= src.lines().count()
 }
 
 /// A carriage return not followed by a line feed ends a line too, as in
@@ -1049,9 +1051,9 @@ fn load_source(c: &Candidate, max_bytes: u64, scan: &ScanConfig) -> Result<Loade
         .ok_or_else(|| format!("{rel}: skipped, larger than {max_kb} KB"))?;
     let src =
         decode_source(rel, bytes).ok_or_else(|| format!("{rel}: skipped, not valid UTF-8"))?;
-    if src.chars().any(is_control_character) {
+    if is_terminal_output(&src) {
         return Err(format!(
-            "{rel}: skipped, contains control characters (binary, or terminal output saved as text)"
+            "{rel}: skipped, it is terminal output (ANSI escape sequences on most lines), not source"
         ));
     }
     let sha256 = Digest(sha2::Sha256::digest(src.as_bytes()).into());
@@ -1384,10 +1386,11 @@ mod tests {
     #[test]
     fn a_vue_templates_uses_count_as_reads_of_the_scripts_bindings() {
         let dir = tempfile::tempdir().unwrap();
-        let sfc = "<template>\n  <v-list-item v-if=\"shown\">{{ count }}</v-list-item>\n  <Spinner />\n</template>\n\
+        let sfc = "<template>\n  <v-list-item v-if=\"shown\" :columns=\"columns\">{{ count }}</v-list-item>\n  <Spinner />\n</template>\n\
                    <script setup lang=\"ts\">\nimport VListItem from './v-list-item.vue';\n\
                    import Spinner from './spinner.vue';\nimport Unused from './unused.vue';\n\
-                   import { ref } from 'vue';\nconst count = ref(0);\nconst shown = ref(true);\n</script>\n";
+                   import { ref } from 'vue';\nconst count = ref(0);\nconst shown = ref(true);\n\
+                   const columns = [{ key: 'name' }];\n</script>\n";
         std::fs::write(dir.path().join("a.vue"), sfc).unwrap();
         let cfg = Config::default();
         let rules = RuleSet::new(&cfg.rules).unwrap();
@@ -1405,7 +1408,7 @@ mod tests {
         let flagged: Vec<(&str, usize)> = r.files[0]
             .issues
             .iter()
-            .filter(|i| i.rule.starts_with("js/unused"))
+            .filter(|i| i.rule.starts_with("js/unused") || i.rule == "js/collection-never-read")
             .map(|i| (i.rule, i.line))
             .collect();
         assert_eq!(
@@ -1417,16 +1420,18 @@ mod tests {
     }
 
     /// Terminal output saved under a source extension is not source: valid
-    /// UTF-8, full of escapes, and every statement-level rule fires on it.
+    /// UTF-8, an escape sequence on most lines, and every statement-level
+    /// rule fires on it. A test holding a couple of escapes in strings is.
     #[test]
-    fn files_with_control_characters_are_skipped() {
+    fn terminal_output_saved_as_source_is_skipped() {
         let dir = tempfile::tempdir().unwrap();
+        let transcript = "\u{1b}[38;2;249;38;114muse\u{1b}[0m std::io;\n".repeat(12);
+        std::fs::write(dir.path().join("output.rs"), transcript).unwrap();
         std::fs::write(
-            dir.path().join("output.rs"),
-            "\u{1b}[38;2;249;38;114muse\u{1b}[0m std::io;\n\u{1b}[0mfn main() {}\n",
+            dir.path().join("ok.rs"),
+            "fn main() {\n\tlet _x = \"\u{1b}[0m\";\n\tlet _y = \"\u{1b}[1m\";\n}\n",
         )
         .unwrap();
-        std::fs::write(dir.path().join("ok.rs"), "fn main() {\n\tlet _x = 1;\n}\n").unwrap();
         let cfg = Config::default();
         let rules = RuleSet::new(&cfg.rules).unwrap();
         let opts = ScanOptions {
@@ -1444,7 +1449,7 @@ mod tests {
         assert_eq!(paths, ["ok.rs"]);
         assert_eq!(r.warnings.len(), 1, "{:?}", r.warnings);
         assert!(
-            r.warnings[0].starts_with("output.rs: skipped, contains control characters"),
+            r.warnings[0].starts_with("output.rs: skipped, it is terminal output"),
             "{:?}",
             r.warnings
         );

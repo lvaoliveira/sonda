@@ -171,6 +171,9 @@ pub(crate) struct Model<'t> {
         std::cell::RefCell<std::collections::HashMap<usize, Option<taint::Callee>>>,
     pub(crate) cs_passed:
         std::cell::RefCell<std::collections::HashMap<usize, std::rc::Rc<Vec<PassedOn<'t>>>>>,
+    /// Declarations a Vue component's template names (indices in `decls`):
+    /// read, without a reference in the script for rules to look at.
+    pub(crate) template_reads: HashSet<usize>,
 }
 
 impl<'t> Model<'t> {
@@ -195,6 +198,7 @@ impl<'t> Model<'t> {
             cs_supertypes: std::cell::RefCell::default(),
             cs_external: std::cell::RefCell::default(),
             cs_passed: std::cell::RefCell::default(),
+            template_reads: HashSet::new(),
         }
     }
 
@@ -464,9 +468,10 @@ impl Model<'_> {
                 names.insert(word.to_string());
             }
         }
-        for d in &mut self.decls {
+        for (i, d) in self.decls.iter_mut().enumerate() {
             if names.contains(&d.name) {
                 d.reads += 1;
+                self.template_reads.insert(i);
             }
         }
     }

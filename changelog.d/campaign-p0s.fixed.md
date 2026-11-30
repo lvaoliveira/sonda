@@ -6,10 +6,11 @@
 - The server stores a source file that contains a NUL byte, shown as U+FFFD,
   instead of failing the whole upload with "internal error": PostgreSQL's
   `text` cannot hold the byte, a source file can.
-- A file with control characters (an escape, or any C0 byte but tab, line
-  feed, vertical tab, form feed, carriage return and NUL) is skipped with a
-  warning, as a file that isn't UTF-8 is: terminal output saved as `.rs`
-  made a clean Rust project show 2,344 "bugs".
+- Terminal output saved under a source extension (ANSI escape sequences on
+  most lines, as in a syntax highlighter's expected output) is skipped with
+  a warning, as a file that isn't UTF-8 is: such fixtures made a clean Rust
+  project show 2,344 "bugs". A source file with a few escapes in its
+  strings is still analyzed.
 - TypeScript the grammar (tree-sitter-typescript 0.23) rejects is rewritten
   in place for the parser, as newer Python syntax already was: type arguments
   on a tagged template (``styled.div<Props>`…` ``, ``prisma.$queryRaw<Row[]>`…` ``),
