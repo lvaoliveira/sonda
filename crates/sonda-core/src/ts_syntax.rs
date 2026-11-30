@@ -91,7 +91,8 @@ fn tagged_template_type_arguments(bytes: &[u8], edits: &mut Vec<Edit>) {
 }
 
 /// The `<` matching the `>` at `close`, scanning backwards, if the text
-/// between could be type arguments.
+/// between could be type arguments. A string literal inside (`"left" |
+/// "right"`) is stepped over whole.
 fn matching_open_angle(bytes: &[u8], close: usize) -> Option<usize> {
     const MAX_LEN: usize = 4096;
     let mut depth = 0usize;
@@ -112,7 +113,17 @@ fn matching_open_angle(bytes: &[u8], close: usize) -> Option<usize> {
                     return Some(i);
                 }
             }
-            b'`' | b'\'' | b'"' => return None,
+            b'`' => return None,
+            quote @ (b'\'' | b'"') => {
+                // Back to the opening quote, on this line.
+                let Some(open) = bytes[..i].iter().rposition(|&b| b == quote || b == b'\n') else {
+                    return None;
+                };
+                if bytes[open] != quote {
+                    return None;
+                }
+                i = open;
+            }
             b'{' if i > 0 && bytes[i - 1] == b'$' => return None,
             _ => {}
         }
@@ -274,6 +285,8 @@ mod tests {
             "declare function tag<T>(s: TemplateStringsArray): T;\nconst a = tag<{ id: string }>`select 1`;\n",
             "declare function tag<T>(s: TemplateStringsArray): T;\nconst a = tag                `select 1`;\n",
         );
+        let aligned = "export const Row = styled.div<{ align?: \"left\" | 'right'; n: number }>`\n  display: flex;\n`;\n";
+        check(Lang::Tsx, aligned, &blanked(aligned, "<{", "}>"));
         let styled = "const S = styled.div<{\n  $zoom: number;\n  onDone: (x: Array<number>) => void;\n}>`\n  color: red;\n`;\n";
         check(Lang::Tsx, styled, &blanked(styled, "<{", "}>"));
         // Parses either way; the rewrite must keep it so.
