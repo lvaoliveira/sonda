@@ -6472,6 +6472,39 @@ class D extends C { constructor() { super(); } }";
         assert_eq!(flagged("js/super-call", TS, classes), [1, 2]);
     }
 
+    /// `sort()` without a compare function, only on an array known to hold
+    /// numbers: every shape of numeric evidence, and the arrays left alone.
+    #[test]
+    fn sorts_are_reported_only_with_numeric_evidence() {
+        let src = "xs.map(x => x.length).sort();
+xs.map(Number).sort();
+xs.map(parseFloat).toSorted();
+xs.map(x => { return x.size; }).sort();
+xs.map(x => -x).sort();
+xs.map(x => x * 2).sort();
+xs.map(x => (x.byteLength)).sort();
+xs.map(x => a ? 1 : 2).sort();
+xs.map(x => parseInt(x, 10)).sort();
+xs.map(x => Math.round(x)).sort();
+xs.map(d => d.getTime()).sort();
+xs.map(() => Date.now()).sort();
+const ns = [3, 1, 2];
+ns.sort();
+xs.map(x => x.name).sort();
+xs.map(x => x + y).sort();
+xs.map(x => { log(x); }).sort();
+xs.map().sort();
+Object.keys(o).sort();
+[...ids].sort();
+xs.filter(Boolean).sort();
+xs.sort((a, b) => a - b);
+['b', 'a'].sort();";
+        assert_eq!(
+            flagged("js/sort-without-compare", JS, src),
+            [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14]
+        );
+    }
+
     #[test]
     fn secrets_and_options() {
         let src = "const token = 'Authorization';
