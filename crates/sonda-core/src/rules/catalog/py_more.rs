@@ -2334,16 +2334,28 @@ fn operands_of_different_kinds(binary: Node, src: &[u8]) -> bool {
                 || (number(lk) && rk == "list")
         }
         b"-" => plain_string(left) || plain_string(right),
-        // `pathlib` joins with `/`: `Path(__file__).parent / "data"` and
-        // `"etc" / Path("hosts")` are both fine, and nothing in a file says
-        // which names are paths. Only two literals are certainly wrong.
-        b"/" => {
-            (plain_string(left) && (plain_string(right) || number(rk)))
-                || (number(lk) && plain_string(right))
-        }
+        b"/" => two_literals(
+            plain_string(left),
+            plain_string(right),
+            number(lk),
+            number(rk),
+        ),
         b"*" => plain_string(left) && plain_string(right),
         _ => false,
     }
+}
+
+/// A string literal divided by a literal, or dividing one. `pathlib` joins
+/// with `/`: `Path(__file__).parent / "data"` and `"etc" / Path("hosts")`
+/// are both fine, and nothing in a file says which names are paths, so only
+/// two literals are certainly wrong.
+fn two_literals(
+    string_left: bool,
+    string_right: bool,
+    number_left: bool,
+    number_right: bool,
+) -> bool {
+    (string_left && (string_right || number_right)) || (number_left && string_right)
 }
 
 fn percent_specifiers(format: &[u8]) -> Option<usize> {

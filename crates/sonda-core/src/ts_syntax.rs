@@ -97,39 +97,52 @@ fn matching_open_angle(bytes: &[u8], close: usize) -> Option<usize> {
     const MAX_LEN: usize = 4096;
     let mut depth = 0usize;
     let mut i = close;
-    loop {
-        match bytes[i] {
-            b'>' => {
-                // `=>` in a function type is not a closing angle.
-                if i > 0 && bytes[i - 1] == b'=' {
-                    i -= 1;
-                } else {
-                    depth += 1;
-                }
-            }
-            b'<' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(i);
-                }
-            }
-            b'`' => return None,
-            quote @ (b'\'' | b'"') => {
-                // Back to the opening quote, on this line.
-                let open = bytes[..i].iter().rposition(|&b| b == quote || b == b'\n')?;
-                if bytes[open] != quote {
-                    return None;
-                }
-                i = open;
-            }
-            b'{' if i > 0 && bytes[i - 1] == b'$' => return None,
-            _ => {}
+    while close - i <= MAX_LEN {
+        match angle_step(bytes, i, &mut depth)? {
+            Step::Found => return Some(i),
+            Step::Back(to) => i = to.checked_sub(1)?,
         }
-        if i == 0 || close - i > MAX_LEN {
-            return None;
-        }
-        i -= 1;
     }
+    None
+}
+
+enum Step {
+    /// The `<` that opens the type arguments is at this byte.
+    Found,
+    /// Keep scanning, from before this byte.
+    Back(usize),
+}
+
+/// What the byte at `i` means to the backward scan for a `<`; None when
+/// the text can't be type arguments.
+fn angle_step(bytes: &[u8], i: usize, depth: &mut usize) -> Option<Step> {
+    Some(match bytes[i] {
+        // `=>` in a function type is not a closing angle.
+        b'>' if i > 0 && bytes[i - 1] == b'=' => Step::Back(i - 1),
+        b'>' => {
+            *depth += 1;
+            Step::Back(i)
+        }
+        b'<' => {
+            *depth = depth.checked_sub(1)?;
+            if *depth == 0 {
+                Step::Found
+            } else {
+                Step::Back(i)
+            }
+        }
+        b'`' => return None,
+        // A string literal type (`"left"`), stepped over whole.
+        quote @ (b'\'' | b'"') => Step::Back(string_start(bytes, i, quote)?),
+        b'{' if i > 0 && bytes[i - 1] == b'$' => return None,
+        _ => Step::Back(i),
+    })
+}
+
+/// The opening quote of the string literal closing at `i`, on the same line.
+fn string_start(bytes: &[u8], i: usize, quote: u8) -> Option<usize> {
+    let open = bytes[..i].iter().rposition(|&b| b == quote || b == b'\n')?;
+    (bytes[open] == quote).then_some(open)
 }
 
 /// `import("…")` where a type is read: after `typeof `, or before `.Type`.
@@ -178,10 +191,7 @@ fn abstract_override(bytes: &[u8], edits: &mut Vec<Edit>) {
         if found > 0 && is_identifier_byte(bytes[found - 1]) {
             continue;
         }
-        let mut i = at;
-        while i < bytes.len() && matches!(bytes[i], b' ' | b'\t') {
-            i += 1;
-        }
+        let i = after_blanks(bytes, at);
         if i > at
             && bytes[i..].starts_with(b"override")
             && bytes
@@ -202,22 +212,24 @@ fn export_type_star(bytes: &[u8], edits: &mut Vec<Edit>) {
         if found > 0 && is_identifier_byte(bytes[found - 1]) {
             continue;
         }
-        let mut i = at;
-        while i < bytes.len() && matches!(bytes[i], b' ' | b'\t') {
-            i += 1;
-        }
+        let i = after_blanks(bytes, at);
         if i == at || !bytes[i..].starts_with(b"type") {
             continue;
         }
-        let mut j = i + 4;
-        while j < bytes.len() && matches!(bytes[j], b' ' | b'\t') {
-            j += 1;
-        }
+        let j = after_blanks(bytes, i + 4);
         if j > i + 4 && bytes.get(j) == Some(&b'*') {
             edits.push(Edit::Blank(i, i + 4));
             at = j;
         }
     }
+}
+
+/// The first index at or after `from` that is not a space or a tab.
+fn after_blanks(bytes: &[u8], from: usize) -> usize {
+    bytes[from.min(bytes.len())..]
+        .iter()
+        .position(|b| !matches!(b, b' ' | b'\t'))
+        .map_or(bytes.len(), |n| from + n)
 }
 
 /// Every index of `needle` in `bytes`.
