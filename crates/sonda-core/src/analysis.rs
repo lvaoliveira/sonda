@@ -1539,6 +1539,11 @@ fn scan_js_files(ctx: &Ctx, lang: Lang, root: Node, rules: &RuleSet, issues: &mu
     if let Some(rule) = rules.get(rules::JS_LICENSE_HEADER) {
         license_header(ctx, root, &children, rule, issues);
     }
+    if let Some(rule) = rules.get(rules::JS_PARSE_FAILURE)
+        && root.has_error()
+    {
+        parse_failure(ctx, root, rule, issues);
+    }
 }
 
 /// The nodes under `root`, in no particular order.
@@ -6212,6 +6217,42 @@ pub(crate) mod tests {
         assert!(hits("pkg/test_thing.py", "x = 1\n").is_empty());
         assert_eq!(hits("pkg/BadName.py", "x = 1\n"), [rules::PY_MODULE_NAME]);
         assert_eq!(hits("a.py", "x = (\n"), [rules::PY_PARSE_FAILURE]);
+    }
+
+    #[test]
+    fn javascript_parse_errors_are_reported_when_the_rule_is_on() {
+        let mut cfg = Config::default();
+        cfg.rules.enabled = vec![rules::JS_PARSE_FAILURE.into()];
+        let rules_on = RuleSet::new(&cfg.rules).unwrap();
+        let hits = |path: &str, lang: Lang, src: &str, rules: &RuleSet| -> Vec<&'static str> {
+            analyze(path, lang, src, None, rules, &cfg, far_deadline())
+                .unwrap()
+                .issues
+                .iter()
+                .map(|i| i.rule)
+                .filter(|r| *r == rules::JS_PARSE_FAILURE)
+                .collect()
+        };
+        assert!(
+            hits(
+                "a.js",
+                Lang::JavaScript,
+                "function f() { return 1; }\n",
+                &rules_on
+            )
+            .is_empty()
+        );
+        assert_eq!(
+            hits("a.js", Lang::JavaScript, "function f( {\n", &rules_on),
+            [rules::JS_PARSE_FAILURE]
+        );
+        assert_eq!(
+            hits("a.ts", Lang::TypeScript, "const x: = 1;\n", &rules_on),
+            [rules::JS_PARSE_FAILURE]
+        );
+        // Off unless listed, as in SonarQube's default profile.
+        let default_rules = RuleSet::new(&Config::default().rules).unwrap();
+        assert!(hits("a.js", Lang::JavaScript, "function f( {\n", &default_rules).is_empty());
     }
 
     #[test]

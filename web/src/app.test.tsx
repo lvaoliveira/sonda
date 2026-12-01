@@ -909,7 +909,7 @@ describe('Tokens', () => {
     renderAt('/account')
     const card = await screen.findByRole('region', { name: 'Tokens' })
     await user.click(within(card).getByRole('button', { name: 'Generate token' }))
-    const drawer = screen.getByRole('dialog', { name: 'Generate a token' })
+    const drawer = await screen.findByRole('dialog', { name: 'Generate a token' })
     // Project analysis is the default type, with 30 days preselected.
     expect(within(drawer).getByRole('combobox', { name: 'Expires in' })).toHaveValue('30')
     await user.type(within(drawer).getByRole('textbox', { name: 'Name' }), 'ci-billing')
@@ -934,7 +934,7 @@ describe('Tokens', () => {
     renderAt('/account')
     const card = await screen.findByRole('region', { name: 'Tokens' })
     await user.click(within(card).getByRole('button', { name: 'Generate token' }))
-    const drawer = screen.getByRole('dialog', { name: 'Generate a token' })
+    const drawer = await screen.findByRole('dialog', { name: 'Generate a token' })
     await user.selectOptions(within(drawer).getByRole('combobox', { name: /Type/ }), 'user')
     expect(within(drawer).queryByRole('textbox', { name: 'Project key' })).not.toBeInTheDocument()
     expect(within(drawer).getByText(/Acts as you/)).toBeInTheDocument()
@@ -960,7 +960,7 @@ describe('Tokens', () => {
     renderAt('/admin/tokens')
     const open = async () => {
       await user.click(await screen.findByRole('button', { name: 'Generate token' }))
-      const drawer = screen.getByRole('dialog', { name: 'Generate a token' })
+      const drawer = await screen.findByRole('dialog', { name: 'Generate a token' })
       await user.type(within(drawer).getByLabelText('Name'), 'ci-shop')
       await user.type(within(drawer).getByLabelText('Project key'), 'shop')
       return drawer
@@ -1063,7 +1063,7 @@ describe('Users', () => {
     // The notice leads to the Tokens tab, where it can own a token.
     await user.click(within(status).getByRole('link', { name: 'Tokens' }))
     await user.click(await screen.findByRole('button', { name: 'Generate token' }))
-    const tokens = screen.getByRole('dialog', { name: 'Generate a token' })
+    const tokens = await screen.findByRole('dialog', { name: 'Generate a token' })
     await waitFor(() => expect(within(within(tokens).getByLabelText('Owner')).getByRole('option', { name: 'ci' })).toBeInTheDocument())
   })
 
