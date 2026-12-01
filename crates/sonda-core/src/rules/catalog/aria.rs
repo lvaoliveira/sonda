@@ -831,25 +831,7 @@ pub(super) fn implicit_role(tag: &[u8], attrs: &[Attr<'_>]) -> Option<&'static s
                 "img"
             }
         }
-        b"input" => {
-            let kind = match attr(attrs, b"type") {
-                None => b"text".as_slice(),
-                Some(Some(k)) => k,
-                Some(None) => return None,
-            };
-            let listed = has(b"list");
-            match kind {
-                b"button" | b"image" | b"reset" | b"submit" => "button",
-                b"checkbox" => "checkbox",
-                b"radio" => "radio",
-                b"range" => "slider",
-                b"number" => "spinbutton",
-                b"search" if !listed => "searchbox",
-                b"email" | b"tel" | b"text" | b"url" if !listed => "textbox",
-                b"email" | b"tel" | b"text" | b"url" | b"search" => "combobox",
-                _ => return None,
-            }
-        }
+        b"input" => return input_role(attrs),
         b"ins" => "insertion",
         b"li" => "listitem",
         b"main" => "main",
@@ -863,16 +845,7 @@ pub(super) fn implicit_role(tag: &[u8], attrs: &[Attr<'_>]) -> Option<&'static s
         b"progress" => "progressbar",
         b"search" => "search",
         b"section" => "region",
-        b"select" => {
-            let size_over_one = literal(b"size")
-                .and_then(|s| std::str::from_utf8(s).ok()?.trim().parse::<i64>().ok())
-                .is_some_and(|n| n > 1);
-            if has(b"multiple") || size_over_one {
-                "listbox"
-            } else {
-                "combobox"
-            }
-        }
+        b"select" => select_role(attrs),
         b"strong" => "strong",
         b"sub" => "subscript",
         b"sup" => "superscript",
@@ -891,6 +864,43 @@ pub(super) fn implicit_role(tag: &[u8], attrs: &[Attr<'_>]) -> Option<&'static s
         b"tr" => "row",
         _ => return None,
     })
+}
+
+/// An `input`'s role, by its `type` (text when absent) and whether a `list`
+/// makes it a combobox; None for a type with no role (`hidden`, `file`,
+/// `color`, dates) or a `type` from an expression.
+fn input_role(attrs: &[Attr<'_>]) -> Option<&'static str> {
+    let kind = match attr(attrs, b"type") {
+        None => b"text".as_slice(),
+        Some(Some(k)) => k,
+        Some(None) => return None,
+    };
+    let listed = attr(attrs, b"list").is_some();
+    Some(match kind {
+        b"button" | b"image" | b"reset" | b"submit" => "button",
+        b"checkbox" => "checkbox",
+        b"radio" => "radio",
+        b"range" => "slider",
+        b"number" => "spinbutton",
+        b"search" if !listed => "searchbox",
+        b"email" | b"tel" | b"text" | b"url" if !listed => "textbox",
+        b"email" | b"tel" | b"text" | b"url" | b"search" => "combobox",
+        _ => return None,
+    })
+}
+
+/// A `select` is a listbox when it shows several options at once, else a
+/// combobox.
+fn select_role(attrs: &[Attr<'_>]) -> &'static str {
+    let size_over_one = attr(attrs, b"size")
+        .flatten()
+        .and_then(|s| std::str::from_utf8(s).ok()?.trim().parse::<i64>().ok())
+        .is_some_and(|n| n > 1);
+    if attr(attrs, b"multiple").is_some() || size_over_one {
+        "listbox"
+    } else {
+        "combobox"
+    }
 }
 
 /// An element a user operates by itself, before any `role`: one whose
