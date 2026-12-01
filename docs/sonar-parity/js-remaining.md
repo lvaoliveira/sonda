@@ -47,10 +47,31 @@ their batch confirms it.
 `js/noninteractive-tabindex`, `js/handler-on-plain-element`,
 `js/role-needs-focus`). SonarQube's rules read the full WAI-ARIA 1.2 role
 and property model (roles, their properties and allowed values, which
-elements take which roles). Sonda's carry hand-built subsets. One shared
-table of the specification's data, written from the specification, then
-each rule reads it. [differences.md](differences.md) already has what was
-measured for `S6819`.
+elements take which roles). Sonda's carried hand-built subsets. Now one
+shared module, `catalog/aria.rs`, written from WAI-ARIA 1.2, DPUB-ARIA 1.0
+and HTML-AAM: every role with its superclasses (so "interactive" is
+"descends from `widget`", as `aria-query` has it), every `aria-*` property
+with the values it takes, each HTML element's implicit role by the
+attributes that decide it (`input` by `type`, `a` by `href`, `img` by
+`alt`), and the elements that take no ARIA. Seven rules read it
+(`S6793`, `S6821`, `S6822`, `S6823`, `S6824`, `S6845`, `S6852`).
+[differences.md](differences.md) already has what was measured for
+`S6819`.
+
+Still to measure before any of the seven is relabelled `exact`:
+
+- `S6821`: whether a `role` on a component (not a DOM element) counts
+  (`ignoreNonDOM`); sonda checks DOM elements only.
+- `S6845`: whether `role="tabpanel"` is exempt, as the plugin's recommended
+  configuration has it, and what a `role` from an expression does.
+- `S6852`: the exact handler list, and that `disabled` and
+  `aria-hidden="true"` elements are left alone.
+- `S6823`: that any `tabIndex` counts, -1 included.
+- All: what props spread into the element do (sonda stands down).
+- `S6747` (`js/unknown-dom-property`) and `S6848` are not on the model:
+  the first needs React's DOM property list, the second shares
+  `js/handler-on-plain-element` with `S6847`, which is `exact` already and
+  must not regress.
 
 ### 3. React semantics (5 rules, target: ~443)
 
@@ -92,4 +113,5 @@ have. Its own design, with an ADR, after the batches above.
 | Date | Batch | Done (JS) | Notes |
 |---|---|---|---|
 | 2026-11-30 | — | 418 of 461 | Starting point, SonarQube 26.7. |
+| 2026-12-01 | 2, part | 420 of 461 | The ARIA model (`catalog/aria.rs`) and seven rules on it, pending measurement; see the batch's list. |
 | 2026-12-01 | 1, part | 420 of 461 | `js/parse-failure` and `js/self-compare` shipped. Reviewed on cal.com, dub, formbricks and directus: 5 `js/self-compare` findings, all genuine (four `12 === 12` placeholders, one `a ?? 0 > 0` precedence bug). The eight `related` rules of the batch wait for the comparison server. |

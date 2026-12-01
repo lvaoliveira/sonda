@@ -1,9 +1,10 @@
 //! JSX accessibility and React rules (ADR-0007, batch 3). See the notes in
 //! `js_modern.rs` about keeping queries cheap on deep trees.
 
+use super::aria;
 use super::js::{
-    attribute, has_content, has_spread, has_token, on_dom_element, opening_tag, static_value,
-    string_content, tag_name, text,
+    attribute, attributes, has_content, has_spread, has_token, is_dom_tag, on_dom_element,
+    opening_tag, static_value, tag_name, text,
 };
 use super::js_modern::collect_below;
 use super::prelude::*;
@@ -256,8 +257,10 @@ pub(super) static RULES: &[Rule] = &[
     Rule {
         id: "js/role-needs-focus",
         name: "Elements with an interactive role should support focus",
-        description: "A div that acts as a button but can't be focused can't be used from the keyboard.",
-        message: "Add tabIndex to this element.",
+        description: "A div that acts as a button, with a click handler, but can't be focused can't \
+                      be used from the keyboard. Roles reached by tabbing (button, link, checkbox, \
+                      textbox and the like) need a tabIndex of 0 or more.",
+        message: "Add tabIndex to this element, so a keyboard can reach it.",
         category: CodeSmell,
         severity: Major,
         effort_minutes: 2,
@@ -269,8 +272,8 @@ pub(super) static RULES: &[Rule] = &[
         },
         example: Some(Example {
             lang: Lang::JavaScript,
-            bad: "const b = <div role=\"button\" />;",
-            good: "const b = <div role=\"button\" tabIndex={0} />;",
+            bad: "const b = <div role=\"button\" onClick={go} />;",
+            good: "const b = <div role=\"button\" tabIndex={0} onClick={go} />;",
         }),
     },
     Rule {
@@ -304,7 +307,7 @@ pub(super) static RULES: &[Rule] = &[
         sonar: &[related("S6793")],
         check: Check::Query {
             langs: JSX,
-            query: r#"(jsx_attribute (property_identifier) @a (#match? @a "^aria-(hidden|disabled|expanded|pressed|selected|checked|busy|atomic|modal|multiline|multiselectable|readonly|required)$")) @match"#,
+            query: r#"(jsx_attribute (property_identifier) @a (#match? @a "^aria-")) @match"#,
             filter: Some(Keep(aria_value_not_allowed)),
         },
         example: Some(Example {
@@ -358,128 +361,62 @@ fn object_lacks_alternative(element: Node, src: &[u8]) -> bool {
     !labelled && !has_content
 }
 
-const NATIVE_ROLES: &[(&[u8], &[u8])] = &[
-    (b"button", b"button"),
-    (b"nav", b"navigation"),
-    (b"ul", b"list"),
-    (b"ol", b"list"),
-    (b"li", b"listitem"),
-    (b"img", b"img"),
-    (b"table", b"table"),
-    (b"form", b"form"),
-    (b"main", b"main"),
-    (b"article", b"article"),
-    (b"aside", b"complementary"),
-    (b"footer", b"contentinfo"),
-    (b"header", b"banner"),
-    (b"section", b"region"),
-    (b"a", b"link"),
-    (b"h1", b"heading"),
-    (b"h2", b"heading"),
-    (b"h3", b"heading"),
-    (b"h4", b"heading"),
-    (b"h5", b"heading"),
-    (b"h6", b"heading"),
-    (b"hr", b"separator"),
-    (b"dialog", b"dialog"),
-    (b"textarea", b"textbox"),
-];
-
-fn role_repeats_element(attr: Node, src: &[u8]) -> bool {
-    let Some(opening) = element_of_attribute(attr) else {
-        return false;
-    };
-    let (tag, Some(role)) = (opening_name(opening, src), static_value(attr, src)) else {
-        return false;
-    };
-    NATIVE_ROLES.iter().any(|(t, r)| *t == tag && *r == role)
+/// The opening element's attributes as the ARIA model reads them: each
+/// name with its literal value, or None for an expression.
+fn model_attrs<'s>(opening: Node, src: &'s [u8]) -> Vec<aria::Attr<'s>> {
+    attributes(opening)
+        .into_iter()
+        .filter(|a| a.kind() == "jsx_attribute")
+        .filter_map(|a| Some((text(a.named_child(0)?, src), static_value(a, src))))
+        .collect()
 }
 
-const ROLES: &[&str] = &[
-    "alert",
-    "alertdialog",
-    "application",
-    "article",
-    "banner",
-    "blockquote",
-    "button",
-    "caption",
-    "cell",
-    "checkbox",
-    "code",
-    "columnheader",
-    "combobox",
-    "complementary",
-    "contentinfo",
-    "definition",
-    "deletion",
-    "dialog",
-    "directory",
-    "document",
-    "emphasis",
-    "feed",
-    "figure",
-    "form",
-    "generic",
-    "grid",
-    "gridcell",
-    "group",
-    "heading",
-    "img",
-    "insertion",
-    "link",
-    "list",
-    "listbox",
-    "listitem",
-    "log",
-    "main",
-    "marquee",
-    "math",
-    "menu",
-    "menubar",
-    "menuitem",
-    "menuitemcheckbox",
-    "menuitemradio",
-    "meter",
-    "navigation",
-    "none",
-    "note",
-    "option",
-    "paragraph",
-    "presentation",
-    "progressbar",
-    "radio",
-    "radiogroup",
-    "region",
-    "row",
-    "rowgroup",
-    "rowheader",
-    "scrollbar",
-    "search",
-    "searchbox",
-    "separator",
-    "slider",
-    "spinbutton",
-    "status",
-    "strong",
-    "subscript",
-    "superscript",
-    "switch",
-    "tab",
-    "table",
-    "tablist",
-    "tabpanel",
-    "term",
-    "textbox",
-    "time",
-    "timer",
-    "toolbar",
-    "tooltip",
-    "tree",
-    "treegrid",
-    "treeitem",
-];
+/// The DOM element an attribute is on: its opening tag, name and
+/// attributes. None for a component, or when props are spread into the
+/// element, which could add or change anything the rules below read.
+fn dom_element<'t, 's>(
+    attr: Node<'t>,
+    src: &'s [u8],
+) -> Option<(Node<'t>, &'s [u8], Vec<aria::Attr<'s>>)> {
+    let opening = attr.parent()?;
+    let tag = tag_name(opening, src).filter(|t| is_dom_tag(t))?;
+    if has_spread(opening) {
+        return None;
+    }
+    Some((opening, tag, model_attrs(opening, src)))
+}
 
+fn as_int(value: &[u8]) -> Option<i64> {
+    std::str::from_utf8(value).ok()?.trim().parse().ok()
+}
+
+/// Whether any token of a `role` value is an interactive role.
+fn has_interactive_role(role: &[u8]) -> bool {
+    role.split(|b| b.is_ascii_whitespace())
+        .any(aria::is_interactive_role)
+}
+
+/// The role the element has anyway (HTML-AAM), written out: `<button
+/// role="button">`, `<input type="checkbox" role="checkbox">`. `<nav
+/// role="navigation">` is left alone, as SonarQube leaves it: older
+/// assistive technology needed it.
+fn role_repeats_element(attr: Node, src: &[u8]) -> bool {
+    let Some((_, tag, attrs)) = dom_element(attr, src) else {
+        return false;
+    };
+    let Some(role) = static_value(attr, src) else {
+        return false;
+    };
+    if tag == b"nav" && role == b"navigation" {
+        return false;
+    }
+    aria::implicit_role(tag, &attrs).is_some_and(|r| r.as_bytes() == role)
+}
+
+/// A `role` with a token the specifications don't define, or an abstract
+/// one (`widget`, `landmark`), which exists only to be inherited from. Every
+/// token must be a role: `role="button link"` is fine, `role="button foo"`
+/// isn't.
 fn role_is_unknown(attr: Node, src: &[u8]) -> bool {
     if !on_dom_element(attr, src) {
         return false;
@@ -487,11 +424,11 @@ fn role_is_unknown(attr: Node, src: &[u8]) -> bool {
     let Some(value) = static_value(attr, src) else {
         return false;
     };
-    let value = String::from_utf8_lossy(value);
-    let mut tokens = value.split_whitespace().peekable();
-    tokens.peek().is_some()
-        && !tokens
-            .any(|t| ROLES.contains(&t) || t.starts_with("doc-") || t.starts_with("graphics-"))
+    let mut tokens = value
+        .split(|b| b.is_ascii_whitespace())
+        .filter(|t| !t.is_empty())
+        .peekable();
+    tokens.peek().is_some() && !tokens.all(aria::is_valid_role)
 }
 
 fn on_context_provider(attr: Node, src: &[u8]) -> bool {
@@ -654,31 +591,34 @@ fn unread_instance_writes<'t>(body: Node<'t>, members: &[&[u8]], src: &[u8]) -> 
         .collect()
 }
 
-const PLAIN_TAGS: &[&[u8]] = &[
-    b"div", b"span", b"p", b"section", b"article", b"h1", b"h2", b"h3", b"h4", b"h5", b"h6", b"li",
-    b"ul", b"ol", b"table", b"tr", b"td", b"th", b"header", b"footer", b"main", b"aside",
-];
-
+/// `tabIndex` of 0 or more on something a user can't operate: not an
+/// interactive element, and no interactive role (a role from an expression
+/// gets the benefit of the doubt).
 fn tabindex_on_plain_element(attr: Node, src: &[u8]) -> bool {
-    let Some(opening) = element_of_attribute(attr) else {
+    let Some((_, tag, attrs)) = dom_element(attr, src) else {
         return false;
     };
-    PLAIN_TAGS.contains(&opening_name(opening, src))
-        && attribute(opening, "role", src).is_none()
-        && static_value(attr, src)
-            .and_then(|v| std::str::from_utf8(v).ok()?.trim().parse::<i64>().ok())
-            .is_some_and(|n| n >= 0)
+    let Some(index) = static_value(attr, src).and_then(as_int) else {
+        return false;
+    };
+    if index < 0 || aria::is_interactive_element(tag, &attrs) {
+        return false;
+    }
+    match attrs.iter().find(|(n, _)| *n == b"role") {
+        None => true,
+        Some((_, None)) => false,
+        Some((_, Some(role))) => !has_interactive_role(role),
+    }
 }
 
+/// `aria-activedescendant` on an element that can't take focus itself: not
+/// an interactive element, and no `tabIndex` (any value makes it focusable,
+/// by tabbing or by script).
 fn activedescendant_not_focusable(attr: Node, src: &[u8]) -> bool {
-    let Some(opening) = element_of_attribute(attr) else {
+    let Some((_, tag, attrs)) = dom_element(attr, src) else {
         return false;
     };
-    let tag = opening_name(opening, src);
-    tag.first().is_some_and(u8::is_ascii_lowercase)
-        && !matches!(tag, b"input" | b"select" | b"textarea" | b"button" | b"a")
-        && !has_spread(opening)
-        && attribute(opening, "tabIndex", src).is_none()
+    !aria::is_interactive_element(tag, &attrs) && !attrs.iter().any(|(n, _)| *n == b"tabIndex")
 }
 
 const NATIVE_TAG_FOR_ROLE: &[(&[u8], &str)] = &[
@@ -812,60 +752,94 @@ fn role_value<'s>(attr: Node, src: &'s [u8]) -> Option<(&'s [u8], bool)> {
     })
 }
 
-// `option` and `treeitem` are left out: inside a listbox or tree, focus is
-// usually managed with aria-activedescendant, not on each item.
-const INTERACTIVE_ROLES: &[&[u8]] = &[
+/// The handlers that make an element something a user operates.
+const INTERACTION_HANDLERS: &[&[u8]] = &[
+    b"onClick",
+    b"onMouseDown",
+    b"onMouseUp",
+    b"onKeyPress",
+    b"onKeyDown",
+    b"onKeyUp",
+];
+
+/// Roles a keyboard user reaches by tabbing, so their `tabIndex` must be 0
+/// or more. Other interactive roles may manage focus themselves, with -1
+/// and a script.
+const TABBABLE_ROLES: &[&[u8]] = &[
     b"button",
     b"checkbox",
     b"link",
-    b"menuitem",
-    b"menuitemcheckbox",
-    b"menuitemradio",
-    b"radio",
-    b"slider",
+    b"searchbox",
     b"spinbutton",
     b"switch",
-    b"tab",
     b"textbox",
-    b"combobox",
-    b"searchbox",
 ];
 
+/// An interactive role and a handler on an element that can't be focused:
+/// not interactive by itself, not hidden or disabled, and without the
+/// `tabIndex` the role needs.
 fn interactive_role_not_focusable(attr: Node, src: &[u8]) -> bool {
-    let Some(opening) = element_of_attribute(attr) else {
+    let Some((_, tag, attrs)) = dom_element(attr, src) else {
         return false;
     };
-    matches!(
-        opening_name(opening, src),
-        b"div" | b"span" | b"p" | b"li" | b"section" | b"td"
-    ) && !has_spread(opening)
-        && attribute(opening, "tabIndex", src).is_none()
-        && static_value(attr, src).is_some_and(|r| INTERACTIVE_ROLES.contains(&r))
+    let Some(role) = static_value(attr, src) else {
+        return false;
+    };
+    if !has_interactive_role(role) || aria::is_interactive_element(tag, &attrs) {
+        return false;
+    }
+    let has = |name: &[u8]| attrs.iter().any(|(n, _)| *n == name);
+    let literal = |name: &[u8]| attrs.iter().find(|(n, _)| *n == name).and_then(|(_, v)| *v);
+    if !INTERACTION_HANDLERS.iter().any(|h| has(h))
+        || literal(b"aria-hidden") == Some(b"true")
+        || has(b"disabled")
+        || literal(b"aria-disabled") == Some(b"true")
+    {
+        return false;
+    }
+    match attrs.iter().find(|(n, _)| *n == b"tabIndex") {
+        None => true,
+        Some((_, Some(v))) => TABBABLE_ROLES.contains(&role) && as_int(v).is_some_and(|i| i < 0),
+        Some((_, None)) => false,
+    }
 }
 
+/// `role` or `aria-*` on an element nothing of which is rendered.
 fn on_non_rendered_element(attr: Node, src: &[u8]) -> bool {
-    element_of_attribute(attr).is_some_and(|o| {
-        matches!(
-            opening_name(o, src),
-            b"meta" | b"html" | b"head" | b"title" | b"script" | b"style" | b"base"
-        )
-    })
+    element_of_attribute(attr)
+        .is_some_and(|o| aria::RESERVED_ELEMENTS.contains(&opening_name(o, src)))
 }
 
+/// An `aria-*` property with a literal value it doesn't take:
+/// `aria-hidden="yes"`, `aria-live="loud"`, `aria-level="2.5"`. An
+/// expression is unknowable, and a name the specification doesn't have is
+/// another rule's.
 fn aria_value_not_allowed(attr: Node, src: &[u8]) -> bool {
     if !on_dom_element(attr, src) {
         return false;
     }
-    let Some(name) = attr.named_child(0).map(|n| text(n, src)) else {
+    let Some(kind) = attr
+        .named_child(0)
+        .and_then(|n| aria::property(text(n, src)))
+    else {
         return false;
     };
-    // A string literal only: `{expr}` and `{true}` are fine or unknowable.
-    let Some(value) = attr.named_child(1).filter(|v| v.kind() == "string") else {
+    let Some(value_node) = attr.named_child(1) else {
         return false;
     };
-    let value = string_content(value, src);
-    let tristate = matches!(name, b"aria-checked" | b"aria-pressed");
-    !(value == b"true" || value == b"false" || (tristate && value == b"mixed"))
+    // `{-1}` is a literal; `{!open}` is an expression, however it reads.
+    let negated = value_node
+        .named_child(0)
+        .filter(|v| v.kind() == "unary_expression")
+        .and_then(|u| u.child_by_field_name("argument"))
+        .is_some_and(|a| a.kind() != "number");
+    if negated {
+        return false;
+    }
+    let Some(value) = static_value(attr, src) else {
+        return false;
+    };
+    std::str::from_utf8(value).is_ok_and(|v| !aria::value_fits(kind, v))
 }
 
 #[cfg(test)]
@@ -908,7 +882,7 @@ mod tests {
 
     #[test]
     fn focus_rules() {
-        let src = "const a = <div tabIndex={0}>x</div>;\nconst b = <div tabIndex={-1}>x</div>;\nconst c = <div tabIndex={0} role=\"tab\">x</div>;\nconst d = <div role=\"button\" />;\nconst e = <div role=\"button\" tabIndex={0} />;\nconst f = <div aria-activedescendant={i} />;\nconst g = <input aria-activedescendant={i} />;";
+        let src = "const a = <div tabIndex={0}>x</div>;\nconst b = <div tabIndex={-1}>x</div>;\nconst c = <div tabIndex={0} role=\"tab\">x</div>;\nconst d = <div role=\"button\" onClick={go} />;\nconst e = <div role=\"button\" tabIndex={0} onClick={go} />;\nconst f = <div aria-activedescendant={i} />;\nconst g = <input aria-activedescendant={i} />;";
         assert_eq!(flagged("js/noninteractive-tabindex", src), [1]);
         assert_eq!(flagged("js/role-needs-focus", src), [4]);
         assert_eq!(flagged("js/activedescendant-focus", src), [6]);
@@ -937,6 +911,33 @@ mod tests {
         assert_eq!(flagged("js/aria-on-unsupported-element", src), [3]);
         assert_eq!(flagged("js/prefer-semantic-tag", src), [4]);
         assert!(flagged("js/role-needs-focus", src).is_empty());
+    }
+
+    /// Roles from the model: what an element has anyway (by its attributes),
+    /// abstract roles, every token of a value.
+    #[test]
+    fn roles_from_the_model() {
+        let src = "const a = <input type=\"checkbox\" role=\"checkbox\" />;\nconst b = <nav role=\"navigation\" />;\nconst c = <img alt=\"\" role=\"presentation\" />;\nconst d = <a role=\"link\">x</a>;\nconst e = <div role=\"widget\" />;\nconst f = <div role=\"button foo\" />;\nconst g = <div role=\"doc-chapter\" />;\nconst h = <section role=\"region\" />;\nconst i = <input type={t} role=\"textbox\" />;";
+        assert_eq!(flagged("js/redundant-role", src), [1, 3, 8]);
+        assert_eq!(flagged("js/invalid-role", src), [5, 6]);
+    }
+
+    /// Every `aria-*` property, by the type of value it takes.
+    #[test]
+    fn aria_values_of_every_type() {
+        let src = "const a = <div aria-live=\"loud\" />;\nconst b = <div aria-live=\"Polite\" />;\nconst c = <div aria-level=\"2.5\" />;\nconst d = <div aria-level={2} />;\nconst e = <div aria-relevant=\"additions text\" />;\nconst f = <div aria-expanded=\"mixed\" />;\nconst g = <div aria-hidden={flag} />;\nconst h = <div aria-made-up=\"x\" />;\nconst i = <div aria-valuenow=\"lots\" />;\nconst j = <div aria-expanded=\"undefined\" />;\nconst k = <div aria-label=\"\" />;\nconst l = <div aria-hidden={!open} aria-level={-1} />;";
+        assert_eq!(flagged("js/aria-invalid-value", src), [1, 3, 6, 9]);
+    }
+
+    /// Focus rules follow what the model calls interactive: the element
+    /// itself, its role, and the handlers that make it operable.
+    #[test]
+    fn focus_follows_interactivity() {
+        let src = "const a = <li tabIndex={0}>x</li>;\nconst b = <div role=\"button\" tabIndex={0}>x</div>;\nconst c = <input type=\"hidden\" tabIndex={0} />;\nconst d = <div role={r} tabIndex={0} />;\nconst e = <span role=\"link\" onClick={go} tabIndex={-1} />;\nconst f = <span role=\"menuitem\" onClick={go} tabIndex={-1} />;\nconst g = <span role=\"button\" onClick={go} aria-hidden=\"true\" />;\nconst h = <button role=\"button\" onClick={go} />;\nconst i = <video aria-activedescendant={x} controls />;\nconst j = <video aria-activedescendant={x} />;\nconst k = <template aria-label=\"x\" />;\nconst l = <span role=\"button\" {...p} onClick={go} />;";
+        assert_eq!(flagged("js/noninteractive-tabindex", src), [1, 3]);
+        assert_eq!(flagged("js/role-needs-focus", src), [5]);
+        assert_eq!(flagged("js/activedescendant-focus", src), [10]);
+        assert_eq!(flagged("js/aria-on-unsupported-element", src), [11]);
     }
 
     /// Each case as SonarQube 26.7 reports S6819 on it.
