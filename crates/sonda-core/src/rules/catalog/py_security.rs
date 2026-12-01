@@ -433,7 +433,7 @@ pub(super) static RULES: &[Rule] = &[
         example: Some(Example {
             lang: Lang::Python,
             bad: "password = 'Tr0ub4dor&3'\n",
-            good: "password = os.environ['DB_PASSWORD']\n",
+            good: "password = os.environ['DB_PASSWORD']\nFORM_TOKEN = 'form_token'\nHEADER_NAME_CSRF_TOKEN = 'X-CSRF-Token'\n",
         }),
     },
     Rule {
@@ -1145,6 +1145,7 @@ fn is_hardcoded_credential(node: Node, src: &[u8]) -> bool {
     named_like_credential
         && !describes_location
         && !looks_like_property_key
+        && !super::is_a_name_not_a_secret(std::str::from_utf8(literal).unwrap_or_default())
         && literal.len() >= 4
         && !literal.contains(&b' ')
         && !literal.contains(&b'{')

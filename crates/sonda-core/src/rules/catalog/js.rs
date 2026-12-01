@@ -3010,7 +3010,7 @@ pub(super) static RULES: &[Rule] = &[
         example: Some(Example {
             lang: Lang::JavaScript,
             bad: "const db = connect({ user: 'app', password: 'hunter2' });",
-            good: "const db = connect({ user: 'app', password: process.env.DB_PASSWORD });\nconst labels = { password: 'Your password' };\nconst field = { password: '' };",
+            good: "const db = connect({ user: 'app', password: process.env.DB_PASSWORD });\nconst labels = { password: 'Your password' };\nconst field = { password: '' };\nconst purpose = { password: 'reset_password', secret: 'clientSecret' };",
         }),
     },
     Rule {
@@ -6027,6 +6027,7 @@ fn looks_like_a_secret_value(string: Node, src: &[u8]) -> bool {
         .iter()
         .any(|w| lower.windows(w.len()).any(|x| x == *w));
     !names_itself
+        && !super::is_a_name_not_a_secret(std::str::from_utf8(v).unwrap_or_default())
         && v.len() >= 4
         && !v.iter().any(u8::is_ascii_whitespace)
         && !matches!(v.first(), Some(b'$' | b'<' | b'{' | b'/' | b'.' | b'*'))
@@ -6469,6 +6470,39 @@ const e = o?.p.q.r;";
 class B extends C { constructor() { const f = () => 1; } }
 class D extends C { constructor() { super(); } }";
         assert_eq!(flagged("js/super-call", TS, classes), [1, 2]);
+    }
+
+    /// `sort()` without a compare function, only on an array known to hold
+    /// numbers: every shape of numeric evidence, and the arrays left alone.
+    #[test]
+    fn sorts_are_reported_only_with_numeric_evidence() {
+        let src = "xs.map(x => x.length).sort();
+xs.map(Number).sort();
+xs.map(parseFloat).toSorted();
+xs.map(x => { return x.size; }).sort();
+xs.map(x => -x).sort();
+xs.map(x => x * 2).sort();
+xs.map(x => (x.byteLength)).sort();
+xs.map(x => a ? 1 : 2).sort();
+xs.map(x => parseInt(x, 10)).sort();
+xs.map(x => Math.round(x)).sort();
+xs.map(d => d.getTime()).sort();
+xs.map(() => Date.now()).sort();
+const ns = [3, 1, 2];
+ns.sort();
+xs.map(x => x.name).sort();
+xs.map(x => x + y).sort();
+xs.map(x => { log(x); }).sort();
+xs.map().sort();
+Object.keys(o).sort();
+[...ids].sort();
+xs.filter(Boolean).sort();
+xs.sort((a, b) => a - b);
+['b', 'a'].sort();";
+        assert_eq!(
+            flagged("js/sort-without-compare", JS, src),
+            [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14]
+        );
     }
 
     #[test]

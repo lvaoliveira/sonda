@@ -104,8 +104,8 @@ pub(super) static RULES: &[Rule] = &[
         },
         example: Some(Example {
             lang: Lang::JavaScript,
-            bad: "const s = [10, 9, 1].sort();",
-            good: "const s = [10, 9, 1].sort((a, b) => a - b);",
+            bad: "const s = [10, 9, 1].sort();\nconst t = words.map(w => w.length).sort();",
+            good: "const s = [10, 9, 1].sort((a, b) => a - b);\nconst names = Object.keys(o).sort();\nconst ids = [...set].sort();\nconst u = words.map(w => w.toUpperCase()).sort();",
         }),
     },
     Rule {
@@ -768,22 +768,83 @@ fn sorts_numbers_by_default(call: Node, src: &[u8]) -> bool {
     else {
         return false;
     };
-    // SonarQube reports any array it knows of, strings included: the default
-    // order is by UTF-16 code unit, not by language.
-    if super::js_more::is_provably_array(receiver, src, 0) {
-        return true;
-    }
+    // Only an array known to hold numbers: SonarQube's S2871 leaves string
+    // arrays alone (it has the types), and without types this rule used to
+    // report every `Object.keys(x).sort()` and `[...ids].sort()`, a thousand
+    // times over on twenty repositories, each one a string array.
     let array = match receiver.kind() {
         "array" => Some(receiver),
         "identifier" => array_declaration(root_node(call), text(receiver, src), src),
         _ => None,
     };
-    // `[...set].sort()`: what the spread yields is not known to be strings.
-    array.is_some_and(|a| {
-        named(a)
-            .iter()
-            .any(|e| literal_kind(*e) == Some("number") || e.kind() == "spread_element")
-    })
+    array.is_some_and(|a| named(a).iter().any(|e| literal_kind(*e) == Some("number")))
+        || maps_to_numbers(receiver, src)
+}
+
+/// `xs.map(x => x.length).sort()`: the callback yields a number.
+fn maps_to_numbers(receiver: Node, src: &[u8]) -> bool {
+    if receiver.kind() != "call_expression"
+        || receiver
+            .child_by_field_name("function")
+            .and_then(|f| f.child_by_field_name("property"))
+            .is_none_or(|p| text(p, src) != b"map")
+    {
+        return false;
+    }
+    let Some(callback) = receiver
+        .child_by_field_name("arguments")
+        .and_then(|a| named(a).first().copied())
+    else {
+        return false;
+    };
+    if text(callback, src) == b"Number" || text(callback, src) == b"parseFloat" {
+        return true;
+    }
+    let Some(body) = callback.child_by_field_name("body") else {
+        return false;
+    };
+    let returned = if body.kind() == "statement_block" {
+        named(body)
+            .into_iter()
+            .find(|n| n.kind() == "return_statement")
+            .and_then(|r| r.named_child(0))
+    } else {
+        Some(body)
+    };
+    returned.is_some_and(|e| is_numeric_expression(e, src))
+}
+
+/// An expression whose value is a number by its shape: a numeric literal,
+/// `.length`/`.size`, arithmetic other than `+`, `Number(...)`, `parseInt(...)`,
+/// `Math.*`, `Date.now()`, `.getTime()`.
+fn is_numeric_expression(e: Node, src: &[u8]) -> bool {
+    match e.kind() {
+        "number" => true,
+        "parenthesized_expression" => e
+            .named_child(0)
+            .is_some_and(|inner| is_numeric_expression(inner, src)),
+        "unary_expression" => matches!(text(e, src).first(), Some(b'-' | b'+' | b'~')),
+        "binary_expression" => matches!(
+            operator_text(e, src),
+            b"-" | b"*" | b"/" | b"%" | b"**" | b"<<" | b">>" | b"&" | b"|" | b"^"
+        ),
+        "ternary_expression" => e
+            .child_by_field_name("consequence")
+            .is_some_and(|c| is_numeric_expression(c, src)),
+        "member_expression" => e
+            .child_by_field_name("property")
+            .is_some_and(|p| matches!(text(p, src), b"length" | b"size" | b"byteLength")),
+        "call_expression" => e.child_by_field_name("function").is_some_and(|f| {
+            let name = text(f, src);
+            name == b"Number"
+                || name == b"parseInt"
+                || name == b"parseFloat"
+                || name.starts_with(b"Math.")
+                || name == b"Date.now"
+                || name.ends_with(b".getTime")
+        }),
+        _ => false,
+    }
 }
 
 fn constructor_is_an_arrow(new_expr: Node, src: &[u8]) -> bool {
