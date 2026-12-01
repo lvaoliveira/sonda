@@ -135,7 +135,8 @@ the exit code is the check (`0` passed, `1` the gate failed, `2` an error).
 
 ### GitHub Actions
 
-The official action, [lvaoliveira/sonda-action](https://github.com/lvaoliveira/sonda-action),
+The official action, [lvaoliveira/sonda-action](https://github.com/lvaoliveira/sonda-action)
+([on the Marketplace](https://github.com/marketplace/actions/sonda-static-analysis)),
 installs a release binary, scans, uploads the SARIF report to GitHub code
 scanning and fails the job when the gate fails:
 
