@@ -15575,6 +15575,9 @@ Compliant:
 
 ```python
 x = 'a' + str(1)
+from pathlib import Path
+p = Path(__file__).parent / 'data'
+q = 'etc' / Path('hosts')
 ```
 
 ## py/unhashable-member

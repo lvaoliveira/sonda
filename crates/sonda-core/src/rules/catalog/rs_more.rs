@@ -1098,7 +1098,7 @@ mod tests {
         cfg.rules.enabled = super::OFF_BY_DEFAULT.iter().map(|&id| id.into()).collect();
         let rules = RuleSet::new(&cfg.rules).unwrap();
         let deadline = Instant::now() + Duration::from_secs(30);
-        let a = analyze("t.rs", Lang::Rust, src, &rules, &cfg, deadline).unwrap();
+        let a = analyze("t.rs", Lang::Rust, src, None, &rules, &cfg, deadline).unwrap();
         a.issues
             .iter()
             .filter(|i| i.rule == rule)

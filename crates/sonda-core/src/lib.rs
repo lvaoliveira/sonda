@@ -47,6 +47,7 @@ mod duplication;
 mod error;
 mod gate;
 mod git;
+mod go_syntax;
 mod measures;
 mod newcode;
 mod path_ignore;
@@ -58,6 +59,7 @@ mod rust_suppress;
 mod sandbox;
 mod scanner;
 mod semantic;
+mod ts_syntax;
 mod worker;
 
 pub use error::Error;
@@ -199,7 +201,7 @@ pub mod fuzzing {
     pub fn analyze(selector: u8, src: &str) {
         let lang = crate::lang::ALL[usize::from(selector) % crate::lang::ALL.len()];
         let deadline = Instant::now() + Duration::from_secs(10);
-        match analysis::analyze("fuzz", lang, src, &RULES, &CONFIG, deadline) {
+        match analysis::analyze("fuzz", lang, src, None, &RULES, &CONFIG, deadline) {
             Ok(a) => {
                 if let Err(e) = analysis::check_invariants(&a) {
                     panic!("{lang:?}: {e}");

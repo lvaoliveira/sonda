@@ -444,7 +444,11 @@ fn collection_never_read<'t>(m: &Model<'t>, src: &[u8]) -> Vec<Node<'t>> {
     let mut found = Vec::new();
     let mut refs: Option<Vec<Vec<usize>>> = None;
     for (i, d) in m.decls.iter().enumerate() {
-        if !matches!(d.kind, DeclKind::Var | DeclKind::Let | DeclKind::Const) || d.reads == 0 {
+        if !matches!(d.kind, DeclKind::Var | DeclKind::Let | DeclKind::Const)
+            || d.reads == 0
+            // A Vue template reads it (`:columns="columns"`), with no reference here to see.
+            || m.template_reads.contains(&i)
+        {
             continue;
         }
         let created = d
@@ -718,7 +722,7 @@ mod tests {
         let mut cfg = Config::default();
         cfg.rules.enabled = vec![rule.into()];
         let rules = RuleSet::new(&cfg.rules).unwrap();
-        let file = analyze(path, lang, src, &rules, &cfg, far_deadline()).unwrap();
+        let file = analyze(path, lang, src, None, &rules, &cfg, far_deadline()).unwrap();
         file.issues
             .iter()
             .filter(|i| i.rule == rule)

@@ -6137,7 +6137,7 @@ mod tests {
     fn flagged(rule: &str, lang: Lang, src: &str) -> Vec<usize> {
         let cfg = Config::default();
         let rules = RuleSet::new(&cfg.rules).unwrap();
-        let file = analyze("t", lang, src, &rules, &cfg, far_deadline()).unwrap();
+        let file = analyze("t", lang, src, None, &rules, &cfg, far_deadline()).unwrap();
         file.issues
             .iter()
             .filter(|i| i.rule == rule)
@@ -6236,7 +6236,7 @@ mod tests {
         // blowups, not small slowdowns, so debug gets 30 s.
         let limit = if cfg!(debug_assertions) { 30 } else { 10 };
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(limit);
-        let file = analyze("t", JS, &src, &rules, &cfg, deadline).expect("finishes in time");
+        let file = analyze("t", JS, &src, None, &rules, &cfg, deadline).expect("finishes in time");
         assert!(file.issues.iter().any(|i| i.rule == "js/jump-in-finally"));
         assert!(file.issues.iter().any(|i| i.rule == "js/nested-ternary"));
     }

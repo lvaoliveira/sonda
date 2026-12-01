@@ -477,7 +477,7 @@ pub(super) static RULES: &[Rule] = &[
         example: Some(Example {
             lang: Lang::Python,
             bad: "x = 'a' + 1\n",
-            good: "x = 'a' + str(1)\n",
+            good: "x = 'a' + str(1)\nfrom pathlib import Path\np = Path(__file__).parent / 'data'\nq = 'etc' / Path('hosts')\n",
         }),
     },
     Rule {
@@ -2333,10 +2333,29 @@ fn operands_of_different_kinds(binary: Node, src: &[u8]) -> bool {
                 || (lk == "list" && number(rk))
                 || (number(lk) && rk == "list")
         }
-        b"-" | b"/" => plain_string(left) || plain_string(right),
+        b"-" => plain_string(left) || plain_string(right),
+        b"/" => two_literals(
+            plain_string(left),
+            plain_string(right),
+            number(lk),
+            number(rk),
+        ),
         b"*" => plain_string(left) && plain_string(right),
         _ => false,
     }
+}
+
+/// A string literal divided by a literal, or dividing one. `pathlib` joins
+/// with `/`: `Path(__file__).parent / "data"` and `"etc" / Path("hosts")`
+/// are both fine, and nothing in a file says which names are paths, so only
+/// two literals are certainly wrong.
+fn two_literals(
+    string_left: bool,
+    string_right: bool,
+    number_left: bool,
+    number_right: bool,
+) -> bool {
+    (string_left && (string_right || number_right)) || (number_left && string_right)
 }
 
 fn percent_specifiers(format: &[u8]) -> Option<usize> {
@@ -4150,7 +4169,7 @@ mod tests {
     fn flagged(rule: &str, src: &str) -> Vec<usize> {
         let cfg = Config::default();
         let rules = RuleSet::new(&cfg.rules).unwrap();
-        let file = analyze("t", Lang::Python, src, &rules, &cfg, far_deadline()).unwrap();
+        let file = analyze("t", Lang::Python, src, None, &rules, &cfg, far_deadline()).unwrap();
         file.issues
             .iter()
             .filter(|i| i.rule == rule)

@@ -347,8 +347,9 @@ pub fn parse_sha256(hex: &str) -> Option<Sha256> {
 }
 
 /// Reads `root/path`, refusing symlinks anywhere on the way (the scanner
-/// never follows them, so a listed file never needs one) and anything that
-/// does not hash to `expected`.
+/// never follows them, so a listed file never needs one) and anything whose
+/// decoded text (what the report hashed, and what is sent) does not hash to
+/// `expected`.
 fn read_source(
     root: &Path,
     path: &str,
@@ -372,15 +373,20 @@ fn read_source(
         )));
     }
     *budget -= len;
-    let actual = crate::model::Digest(sha2::Sha256::digest(&bytes).into());
+    // A file the scanner could not decode was not in the report, so this one
+    // changed since the scan.
+    let text = crate::scanner::decode_source(path, bytes).ok_or_else(|| {
+        Error::Upload(format!(
+            "{path} changed since the scan (it is not valid UTF-8); scan again before uploading"
+        ))
+    })?;
+    let actual = crate::model::Digest(sha2::Sha256::digest(text.as_bytes()).into());
     if actual != *expected {
         return Err(Error::Upload(format!(
             "{path} changed since the scan; scan again before uploading"
         )));
     }
-    // Cannot fail in practice: the scanner only hashes files it could decode.
-    crate::scanner::decode_source(path, bytes)
-        .ok_or_else(|| Error::Upload(format!("{path}: not valid UTF-8")))
+    Ok(text)
 }
 
 /// Opens `root/path` for reading, refusing a symlink anywhere on the way
@@ -634,6 +640,32 @@ mod tests {
         let report = report_for(&[("a.js", b"var a;\n")]);
         let err = prepare(&report, dir.path(), meta()).unwrap_err();
         assert!(err.to_string().contains("changed since the scan"), "{err}");
+    }
+
+    /// A Vue component is analyzed as its script alone, and a Latin-1
+    /// Python file as its decoded text: both upload, because the report
+    /// hashes the decoded text and so does this check.
+    #[test]
+    fn rewritten_and_decoded_files_match_the_reports_hash() {
+        let dir = tempfile::tempdir().unwrap();
+        let vue = b"<template><p/></template>\n<script>\nconst a = 1;\n</script>\n";
+        let latin1 = b"# coding: latin-1\nx = '\xe9'\n";
+        std::fs::write(dir.path().join("a.vue"), vue).unwrap();
+        std::fs::write(dir.path().join("b.py"), latin1).unwrap();
+        let decoded = crate::scanner::decode_source("b.py", latin1.to_vec()).unwrap();
+        let report = report_for(&[("a.vue", vue), ("b.py", decoded.as_bytes())]);
+        let up = prepare(&report, dir.path(), meta()).unwrap();
+        assert_eq!(up.sources.len(), 2);
+        assert_eq!(up.sources[1].content, decoded);
+    }
+
+    #[test]
+    fn a_file_that_is_no_longer_utf8_is_refused_as_changed() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.js"), b"var a;\xff\n").unwrap();
+        let report = report_for(&[("a.js", b"var a;\n")]);
+        let err = prepare(&report, dir.path(), meta()).unwrap_err();
+        assert!(err.to_string().contains("not valid UTF-8"), "{err}");
     }
 
     #[test]
