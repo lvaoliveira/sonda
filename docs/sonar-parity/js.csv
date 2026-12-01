@@ -117,7 +117,7 @@ javascript:S2234,code_smell,major,yes,main,types,done,js/arguments-in-wrong-orde
 javascript:S2245,vulnerability,major,yes,main,syntactic,partial,js/math-random-secret,326 330 338 1241,A02
 javascript:S2251,bug,major,yes,main,syntactic,done,js/for-wrong-direction,,
 javascript:S2259,bug,major,yes,main,types,done,js/null-dereference,,
-javascript:S2260,code_smell,major,no,main,syntactic,todo,,,
+javascript:S2260,code_smell,major,no,main,syntactic,done,js/parse-failure,,
 javascript:S2301,code_smell,major,yes,main,types,done,js/selector-parameter,,
 javascript:S2310,code_smell,major,yes,main,syntactic,done,js/loop-counter-assigned,,
 javascript:S2376,code_smell,major,no,main,syntactic,done,js/setter-without-getter,,
@@ -350,7 +350,7 @@ javascript:S6661,code_smell,major,yes,main,syntactic,done,js/object-assign-sprea
 javascript:S6666,code_smell,major,yes,main,syntactic,done,js/apply-spread,,
 javascript:S6671,code_smell,major,yes,main,types,done,js/reject-with-literal,,
 javascript:S6676,code_smell,major,yes,main,syntactic,done,js/redundant-call-apply,,
-javascript:S6679,code_smell,major,yes,main,syntactic,todo,,,
+javascript:S6679,code_smell,major,yes,main,syntactic,done,js/self-compare,,
 javascript:S6746,code_smell,major,yes,main,syntactic,done,js/state-mutation,,
 javascript:S6747,code_smell,major,yes,main,syntactic,partial,js/unknown-dom-property,,
 javascript:S6748,code_smell,major,yes,main,syntactic,done,js/children-prop,,

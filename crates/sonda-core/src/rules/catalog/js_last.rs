@@ -563,7 +563,64 @@ pub(super) static RULES: &[Rule] = &[
             good: "interface P { a: string } function Hello({ a }: P) { return <p>{a}</p>; }",
         }),
     },
+    Rule {
+        id: "js/self-compare",
+        name: "Values should not be compared to themselves",
+        description: "`x === x` is always true and `x < x` always false, unless `x` is NaN: a typo \
+                      for another name, or a NaN check that `Number.isNaN(x)` says plainly.",
+        message: "Compare this value to something else, or use Number.isNaN() to test for NaN.",
+        category: CodeSmell,
+        severity: Major,
+        effort_minutes: 5,
+        sonar: &[exact("S6679")],
+        check: Check::Query {
+            langs: JS_TS,
+            query: "(binary_expression) @match",
+            filter: Some(Keep(compares_to_itself)),
+        },
+        example: Some(Example {
+            lang: Lang::JavaScript,
+            bad: "if (count === count) { reset(); }",
+            good: "if (count === limit) { reset(); }\nif (Number.isNaN(count)) { reset(); }",
+        }),
+    },
 ];
+
+/// A comparison whose two operands read the same, token for token
+/// (ESLint's `no-self-compare`, which SonarQube's S6679 runs): `x === x`,
+/// `a.b < a.b`, `f() == f()`; comments between tokens don't count.
+fn compares_to_itself(expr: Node, src: &[u8]) -> bool {
+    let (Some(op), Some(left), Some(right)) = (
+        expr.child_by_field_name("operator"),
+        expr.child_by_field_name("left"),
+        expr.child_by_field_name("right"),
+    ) else {
+        return false;
+    };
+    matches!(
+        op.kind(),
+        "==" | "!=" | "===" | "!==" | "<" | ">" | "<=" | ">="
+    ) && leaf_tokens(left, src) == leaf_tokens(right, src)
+}
+
+/// The node's tokens in order, comments left out.
+fn leaf_tokens<'s>(node: Node, src: &'s [u8]) -> Vec<&'s [u8]> {
+    let mut tokens = Vec::new();
+    let mut stack = vec![node];
+    while let Some(n) = stack.pop() {
+        if n.kind() == "comment" {
+            continue;
+        }
+        if n.child_count() == 0 {
+            tokens.push(text(n, src));
+            continue;
+        }
+        let mut c = n.walk();
+        let kids: Vec<Node> = n.children(&mut c).collect();
+        stack.extend(kids.into_iter().rev());
+    }
+    tokens
+}
 
 // ------------------------------------------------------------- scope helpers
 
@@ -2982,6 +3039,14 @@ mod tests {
             .filter(|i| i.rule == rule)
             .map(|i| i.line)
             .collect()
+    }
+
+    #[test]
+    fn a_value_compared_to_itself_token_for_token() {
+        let src = "if (x === x) {}\nif (a.b !== a .b) {}\nif (x === y) {}\nif (f() == f()) {}\nif ('a b' === 'a  b') {}\nif (a[0] >= a[1]) {}\nif (x /* now */ < x) {}\nif (x + 1 === x + 1) {}";
+        assert_eq!(flagged("js/self-compare", src), [1, 2, 4, 7, 8]);
+        // Not a comparison: no report.
+        assert!(flagged("js/self-compare", "const y = x + x;\nconst z = x && x;").is_empty());
     }
 
     #[test]
