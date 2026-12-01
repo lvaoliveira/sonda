@@ -55,6 +55,26 @@ async fn uploads_are_counted_by_result() {
     }
 }
 
+/// PostgreSQL's `text` cannot hold a NUL byte; a source file can. The
+/// upload is stored, with the byte shown as U+FFFD, instead of failing
+/// whole with a 500 (seen on a real repository with one such byte).
+#[tokio::test]
+async fn a_source_with_a_nul_byte_is_stored() {
+    let Some(db) = TestDb::new().await else {
+        return;
+    };
+    db::migrate(&db.pool).await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let body = upload_json(dir.path(), &[("a.js", "const sep = \"\0\";\n")], "main");
+    let (status, json) = upload(&db, &body).await;
+    assert_eq!(status, StatusCode::CREATED, "{json}");
+    let content: String = sqlx::query_scalar("SELECT content FROM sources")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(content, "const sep = \"\u{FFFD}\";\n");
+}
+
 #[tokio::test]
 async fn malformed_bodies_are_rejected() {
     let app = || http::router(state(unreachable_pool()), None);

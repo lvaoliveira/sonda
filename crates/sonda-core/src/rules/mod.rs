@@ -496,7 +496,16 @@ mod tests {
             } else {
                 ("bad", "good")
             };
-            let mut bad = analyze(bad_path, ex.lang, ex.bad, &rules, &cfg, far_deadline()).unwrap();
+            let mut bad = analyze(
+                bad_path,
+                ex.lang,
+                ex.bad,
+                None,
+                &rules,
+                &cfg,
+                far_deadline(),
+            )
+            .unwrap();
             // Project-level rules see the example as a project of one file.
             crate::analysis::cs_project_rules(std::slice::from_mut(&mut bad), &rules);
             crate::analysis::java_project_rules(std::slice::from_mut(&mut bad), &rules);
@@ -508,8 +517,16 @@ mod tests {
                 ex.bad,
                 bad.issues.iter().map(|i| i.rule).collect::<Vec<_>>()
             );
-            let mut good =
-                analyze(good_path, ex.lang, ex.good, &rules, &cfg, far_deadline()).unwrap();
+            let mut good = analyze(
+                good_path,
+                ex.lang,
+                ex.good,
+                None,
+                &rules,
+                &cfg,
+                far_deadline(),
+            )
+            .unwrap();
             crate::analysis::cs_project_rules(std::slice::from_mut(&mut good), &rules);
             crate::analysis::java_project_rules(std::slice::from_mut(&mut good), &rules);
             crate::analysis::cpp_project_rules(std::slice::from_mut(&mut good), &rules);

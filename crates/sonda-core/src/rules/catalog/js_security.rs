@@ -1346,7 +1346,7 @@ mod tests {
     fn flagged(rule: &str, lang: Lang, src: &str) -> Vec<usize> {
         let cfg = Config::default();
         let rules = RuleSet::new(&cfg.rules).unwrap();
-        let file = analyze("t", lang, src, &rules, &cfg, far_deadline()).unwrap();
+        let file = analyze("t", lang, src, None, &rules, &cfg, far_deadline()).unwrap();
         file.issues
             .iter()
             .filter(|i| i.rule == rule)

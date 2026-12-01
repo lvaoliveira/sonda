@@ -1016,7 +1016,7 @@ mod tests {
         let mut analyzed: Vec<_> = files
             .iter()
             .map(|(path, src)| {
-                analyze(path, Lang::CSharp, src, &rules, &cfg, far_deadline()).unwrap()
+                analyze(path, Lang::CSharp, src, None, &rules, &cfg, far_deadline()).unwrap()
             })
             .collect();
         cs_project_rules(&mut analyzed, &rules);

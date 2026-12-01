@@ -5154,7 +5154,7 @@ mod tests {
             "java/collectors-to-list".into(),
         ];
         let rules = RuleSet::new(&cfg.rules).unwrap();
-        let mut file = analyze("t", Lang::Java, src, &rules, &cfg, far_deadline()).unwrap();
+        let mut file = analyze("t", Lang::Java, src, None, &rules, &cfg, far_deadline()).unwrap();
         crate::analysis::java_project_rules(std::slice::from_mut(&mut file), &rules);
         file.issues
             .iter()

@@ -11,6 +11,7 @@ use crate::duplication;
 use crate::error::Error;
 use crate::git::{self, Auto};
 use crate::lang::{JS_TS, Lang};
+use crate::model::{Digest, Sha256};
 use crate::newcode::{Basis, NewCode};
 use crate::project::ProjectAnalysis;
 use crate::rules::RuleSet;
@@ -19,6 +20,7 @@ use crate::worker::WorkerPool;
 use ignore::WalkBuilder;
 use ignore::overrides::OverrideBuilder;
 use rayon::prelude::*;
+use sha2::Digest as _;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::Read;
@@ -486,10 +488,10 @@ fn analyze_all(
         paths
             .par_iter()
             .map(|c| {
-                let Ok(src) = load(c) else {
+                let Ok(loaded) = load(c) else {
                     return (None, None);
                 };
-                let key = cache.key(&c.rel, c.lang, &src);
+                let key = cache.key(&c.rel, c.lang, &loaded.text, loaded.template.as_deref());
                 let hit = cache.get(&key, &c.rel, c.lang, rules);
                 (Some(key), hit)
             })
@@ -559,17 +561,27 @@ fn analyze_files(
                 paths
                     .par_iter()
                     .map(|c| {
-                        let src = load(c)?;
+                        let loaded = load(c)?;
                         let deadline = Instant::now() + timeout;
-                        analysis::analyze(&c.rel, c.lang, &src, rules, cfg, deadline)
-                            .map_err(|e| format!("{}: skipped, {e}", c.rel))
+                        analysis::analyze(
+                            &c.rel,
+                            c.lang,
+                            &loaded.text,
+                            loaded.template.as_deref(),
+                            rules,
+                            cfg,
+                            deadline,
+                        )
+                        .map(|f| loaded.stamp(f))
+                        .map_err(|e| format!("{}: skipped, {e}", c.rel))
                     })
                     .collect()
             }))
         }
         Isolation::Workers { program, sandbox } => {
-            WorkerPool::new(program, cfg, timeout, opts.jobs, *sandbox)?
-                .run(paths, |c| load(c).map(|src| (c.rel.as_str(), c.lang, src)))
+            WorkerPool::new(program, cfg, timeout, opts.jobs, *sandbox)?.run(paths, |c| {
+                load(c).map(|l| (c.rel.as_str(), c.lang, l.text, l.template, l.sha256))
+            })
         }
     }
 }
@@ -655,9 +667,9 @@ fn scan_files(
     );
     // `paths` is sorted and rayon's collect keeps input order, so `files` is too.
     for f in &mut files {
-        if f.has_syntax_errors {
+        if let Some((line, _)) = f.syntax_error_at {
             warnings.push(format!(
-                "{}: contains syntax errors; results may be incomplete",
+                "{}: contains syntax errors (the first at line {line}); results may be incomplete",
                 f.path
             ));
         }
@@ -981,6 +993,17 @@ fn declares_latin1(bytes: &[u8]) -> bool {
     })
 }
 
+/// A terminal transcript saved under a source extension (a syntax
+/// highlighter's expected output, say): valid UTF-8 with an ANSI escape
+/// sequence (`ESC [`) on most lines, where every statement-level rule then
+/// fires on the garbage. A source file holding a few escapes in string
+/// literals (a test of a terminal logger, a shell script's colors) is not
+/// one: at least ten sequences, and one for every ten lines.
+fn is_terminal_output(src: &str) -> bool {
+    let sequences = src.matches("\u{1b}[").count();
+    sequences >= 10 && sequences * 10 >= src.lines().count()
+}
+
 /// A carriage return not followed by a line feed ends a line too, as in
 /// old Mac files: SonarQube counts it as one, and the parsers would read the
 /// whole file as one line. It becomes a line feed, the same length, so
@@ -997,8 +1020,30 @@ fn lone_cr_as_newline(src: String) -> String {
     String::from_utf8(out).expect("one ASCII byte replaced by another")
 }
 
+/// A file's text as the analysis reads it, and the hash of its decoded
+/// text (the bytes of a UTF-8 file) before any of the rewrites below, which
+/// is what the report carries as the file's `sha256` and what `sonda upload`
+/// hashes again to prove it sends the same source.
+pub(crate) struct Loaded {
+    pub(crate) text: String,
+    pub(crate) sha256: Sha256,
+    /// A Vue component's text outside its `<script>` blocks (the template),
+    /// which uses the script's bindings without the script saying so.
+    pub(crate) template: Option<String>,
+}
+
+impl Loaded {
+    /// `f` with this file's hash: the analysis hashes the text it was given,
+    /// which for a Vue component or a file with lone carriage returns is a
+    /// rewritten one.
+    pub(crate) fn stamp(&self, mut f: FileAnalysis) -> FileAnalysis {
+        f.sha256 = self.sha256;
+        f
+    }
+}
+
 /// A candidate's source text, or the warning explaining why it is skipped.
-fn load_source(c: &Candidate, max_bytes: u64, scan: &ScanConfig) -> Result<String, String> {
+fn load_source(c: &Candidate, max_bytes: u64, scan: &ScanConfig) -> Result<Loaded, String> {
     let rel = &c.rel;
     let max_kb = scan.max_file_size_kb;
     let bytes = read_capped(c, max_bytes)
@@ -1006,11 +1051,18 @@ fn load_source(c: &Candidate, max_bytes: u64, scan: &ScanConfig) -> Result<Strin
         .ok_or_else(|| format!("{rel}: skipped, larger than {max_kb} KB"))?;
     let src =
         decode_source(rel, bytes).ok_or_else(|| format!("{rel}: skipped, not valid UTF-8"))?;
+    if is_terminal_output(&src) {
+        return Err(format!(
+            "{rel}: skipped, it is terminal output (ANSI escape sequences on most lines), not source"
+        ));
+    }
+    let sha256 = Digest(sha2::Sha256::digest(src.as_bytes()).into());
     let src = lone_cr_as_newline(src);
-    let src = if rel.ends_with(".vue") {
-        vue_script_only(&src)
+    let (src, template) = if rel.ends_with(".vue") {
+        let parts = vue_parts(&src);
+        (parts.script, Some(parts.template))
     } else {
-        src
+        (src, None)
     };
     if scan.skip_minified && JS_TS.contains(&c.lang) && looks_minified(&src) {
         return Err(format!(
@@ -1029,7 +1081,11 @@ fn load_source(c: &Candidate, max_bytes: u64, scan: &ScanConfig) -> Result<Strin
             "{rel}: skipped, says it's generated (\"{marker}\"; scan.skip_generated = false analyzes it)"
         ));
     }
-    Ok(src)
+    Ok(Loaded {
+        text: src,
+        sha256,
+        template,
+    })
 }
 
 /// Each `package.json`'s directory and every package name it declares (all
@@ -1063,10 +1119,23 @@ fn load_manifests(files: &[DependencyFile], cfg: &Config) -> Vec<(String, Vec<St
         .collect()
 }
 
+/// A Vue single-file component in two parts: its `<script>` blocks, and
+/// everything else (the template, styles). In each, the other part is
+/// blanked: bytes become spaces, line breaks stay, so every line and column
+/// is where the editor shows it.
+struct VueParts {
+    script: String,
+    template: String,
+}
+
 /// A Vue single-file component with everything outside its `<script>`
-/// blocks blanked: bytes become spaces, line breaks stay, so every line and
-/// column of the script is where the editor shows it.
+/// blocks blanked.
+#[cfg(test)]
 fn vue_script_only(src: &str) -> String {
+    vue_parts(src).script
+}
+
+fn vue_parts(src: &str) -> VueParts {
     let lower = src.to_ascii_lowercase();
     let mut keep = vec![false; src.len()];
     let mut at = 0;
@@ -1088,15 +1157,21 @@ fn vue_script_only(src: &str) -> String {
         keep[start..start + close].fill(true);
         at = start + close;
     }
-    src.char_indices()
-        .map(|(i, c)| {
-            if keep[i] || c == '\n' || c == '\r' {
-                c.to_string()
-            } else {
-                " ".repeat(c.len_utf8())
-            }
-        })
-        .collect()
+    let only = |kept: bool| -> String {
+        src.char_indices()
+            .map(|(i, c)| {
+                if keep[i] == kept || c == '\n' || c == '\r' {
+                    c.to_string()
+                } else {
+                    " ".repeat(c.len_utf8())
+                }
+            })
+            .collect()
+    };
+    VueParts {
+        script: only(true),
+        template: only(false),
+    }
 }
 
 /// The average line length above which a file counts as minified, as
@@ -1303,6 +1378,102 @@ mod tests {
         assert_eq!(out.lines().nth(4), Some("const a = 1;"));
         assert!(out.lines().take(4).all(|l| l.trim().is_empty()));
         assert!(!out.contains("template") && !out.contains("style"));
+    }
+
+    /// `dir` scanned in-process with the default configuration and rules.
+    fn scan_with_defaults(dir: &Path) -> ProjectAnalysis {
+        let cfg = Config::default();
+        let rules = RuleSet::new(&cfg.rules).unwrap();
+        let opts = ScanOptions {
+            root: dir.to_path_buf(),
+            new_code_ref: None,
+            coverage: vec![],
+            isolation: Isolation::InProcess,
+            jobs: None,
+            advisories: None,
+            baseline: Default::default(),
+            cache: None,
+        };
+        scan(&opts, &cfg, &rules).unwrap()
+    }
+
+    /// A component's template uses the script's bindings: an import only the
+    /// template names (as `<v-list-item>` for `VListItem`) is not unused,
+    /// and neither is a top-level `const` it interpolates.
+    #[test]
+    fn a_vue_templates_uses_count_as_reads_of_the_scripts_bindings() {
+        let dir = tempfile::tempdir().unwrap();
+        let sfc = "<template>\n  <v-list-item v-if=\"shown\" :columns=\"columns\">{{ count }}</v-list-item>\n  <Spinner />\n</template>\n\
+                   <script setup lang=\"ts\">\nimport VListItem from './v-list-item.vue';\n\
+                   import Spinner from './spinner.vue';\nimport Unused from './unused.vue';\n\
+                   import { ref } from 'vue';\nconst count = ref(0);\nconst shown = ref(true);\n\
+                   const columns = [{ key: 'name' }];\n</script>\n";
+        std::fs::write(dir.path().join("a.vue"), sfc).unwrap();
+        let r = scan_with_defaults(dir.path());
+        let flagged: Vec<(&str, usize)> = r.files[0]
+            .issues
+            .iter()
+            .filter(|i| i.rule.starts_with("js/unused") || i.rule == "js/collection-never-read")
+            .map(|i| (i.rule, i.line))
+            .collect();
+        assert_eq!(
+            flagged,
+            [("js/unused-import", 8)],
+            "{:?}",
+            r.files[0].issues
+        );
+    }
+
+    /// Terminal output saved under a source extension is not source: valid
+    /// UTF-8, an escape sequence on most lines, and every statement-level
+    /// rule fires on it. A test holding a couple of escapes in strings is.
+    #[test]
+    fn terminal_output_saved_as_source_is_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        let transcript = "\u{1b}[38;2;249;38;114muse\u{1b}[0m std::io;\n".repeat(12);
+        std::fs::write(dir.path().join("output.rs"), transcript).unwrap();
+        std::fs::write(
+            dir.path().join("ok.rs"),
+            "fn main() {\n\tlet _x = \"\u{1b}[0m\";\n\tlet _y = \"\u{1b}[1m\";\n}\n",
+        )
+        .unwrap();
+        let r = scan_with_defaults(dir.path());
+        let paths: Vec<_> = r.files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, ["ok.rs"]);
+        assert_eq!(r.warnings.len(), 1, "{:?}", r.warnings);
+        assert!(
+            r.warnings[0].starts_with("output.rs: skipped, it is terminal output"),
+            "{:?}",
+            r.warnings
+        );
+    }
+
+    /// What `sonda upload` hashes again: the decoded text, before the
+    /// rewrites a Vue component, a lone carriage return or newer Python
+    /// syntax get for the parser.
+    #[test]
+    fn the_reports_sha256_is_of_the_files_decoded_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let files: [(&str, &[u8]); 4] = [
+            (
+                "a.vue",
+                b"<template><p/></template>\n<script>\nconst a = 1;\n</script>\n",
+            ),
+            ("lazy.py", b"lazy import json\n"),
+            ("cr.js", b"var a;\rvar b;\r"),
+            ("latin1.py", b"# coding: latin-1\nx = '\xe9'\n"),
+        ];
+        for (name, bytes) in files {
+            std::fs::write(dir.path().join(name), bytes).unwrap();
+        }
+        let r = scan_with_defaults(dir.path());
+        assert_eq!(r.files.len(), 4, "{:?}", r.warnings);
+        for (name, bytes) in files {
+            let text = decode_source(name, bytes.to_vec()).unwrap();
+            let expected = Digest(sha2::Sha256::digest(text.as_bytes()).into());
+            let f = r.files.iter().find(|f| f.path == name).unwrap();
+            assert_eq!(f.sha256, expected, "{name}");
+        }
     }
 
     use super::*;

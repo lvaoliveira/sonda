@@ -48,7 +48,7 @@ struct EntryOut<'a> {
     issues: &'a [Issue],
     metrics: &'a FileMetrics,
     code_lines: &'a [usize],
-    has_syntax_errors: bool,
+    syntax_error_at: Option<(usize, usize)>,
     facts: &'a [(String, String)],
 }
 
@@ -58,7 +58,8 @@ struct EntryIn {
     issues: Vec<IssueIn>,
     metrics: FileMetrics,
     code_lines: Vec<usize>,
-    has_syntax_errors: bool,
+    #[serde(default)]
+    syntax_error_at: Option<(usize, usize)>,
     facts: Vec<(String, String)>,
 }
 
@@ -108,11 +109,17 @@ impl Cache {
     }
 
     /// The key of a file: what analyzing it depends on.
-    pub(crate) fn key(&self, path: &str, lang: Lang, src: &str) -> String {
+    pub(crate) fn key(&self, path: &str, lang: Lang, src: &str, template: Option<&str>) -> String {
         let mut h = sha2::Sha256::new();
         for part in [self.context.as_str(), path, &format!("{lang:?}")] {
             h.update((part.len() as u64).to_le_bytes());
             h.update(part.as_bytes());
+        }
+        // A Vue template reads the script's bindings: a change to it changes
+        // what the script's analysis finds.
+        if let Some(t) = template {
+            h.update((t.len() as u64).to_le_bytes());
+            h.update(t.as_bytes());
         }
         h.update(src.as_bytes());
         hex(&h.finalize())
@@ -170,7 +177,7 @@ impl Cache {
             metrics: entry.metrics,
             code_lines: entry.code_lines,
             tokens,
-            has_syntax_errors: entry.has_syntax_errors,
+            syntax_error_at: entry.syntax_error_at,
             facts: entry.facts,
             semantic_incomplete: false,
             sha256: entry.sha256,
@@ -189,7 +196,7 @@ impl Cache {
             issues: &f.issues,
             metrics: &f.metrics,
             code_lines: &f.code_lines,
-            has_syntax_errors: f.has_syntax_errors,
+            syntax_error_at: f.syntax_error_at,
             facts: &f.facts,
         };
         let Ok(json) = serde_json::to_vec(&entry) else {
