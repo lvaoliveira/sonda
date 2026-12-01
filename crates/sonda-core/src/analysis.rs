@@ -6225,7 +6225,7 @@ pub(crate) mod tests {
         cfg.rules.enabled = vec![rules::JS_PARSE_FAILURE.into()];
         let rules_on = RuleSet::new(&cfg.rules).unwrap();
         let hits = |path: &str, lang: Lang, src: &str, rules: &RuleSet| -> Vec<&'static str> {
-            analyze(path, lang, src, rules, &cfg, far_deadline())
+            analyze(path, lang, src, None, rules, &cfg, far_deadline())
                 .unwrap()
                 .issues
                 .iter()
