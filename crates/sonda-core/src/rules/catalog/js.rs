@@ -3010,7 +3010,7 @@ pub(super) static RULES: &[Rule] = &[
         example: Some(Example {
             lang: Lang::JavaScript,
             bad: "const db = connect({ user: 'app', password: 'hunter2' });",
-            good: "const db = connect({ user: 'app', password: process.env.DB_PASSWORD });\nconst labels = { password: 'Your password' };\nconst field = { password: '' };",
+            good: "const db = connect({ user: 'app', password: process.env.DB_PASSWORD });\nconst labels = { password: 'Your password' };\nconst field = { password: '' };\nconst purpose = { password: 'reset_password', secret: 'clientSecret' };",
         }),
     },
     Rule {
@@ -6027,6 +6027,7 @@ fn looks_like_a_secret_value(string: Node, src: &[u8]) -> bool {
         .iter()
         .any(|w| lower.windows(w.len()).any(|x| x == *w));
     !names_itself
+        && !super::is_a_name_not_a_secret(std::str::from_utf8(v).unwrap_or_default())
         && v.len() >= 4
         && !v.iter().any(u8::is_ascii_whitespace)
         && !matches!(v.first(), Some(b'$' | b'<' | b'{' | b'/' | b'.' | b'*'))

@@ -196,7 +196,7 @@ pub(super) static RULES: &[Rule] = &[
         example: Some(Example {
             lang: Lang::Ruby,
             bad: "DB_PASSWORD = 'hunter2-prod'\n",
-            good: "DB_PASSWORD = ENV.fetch('DB_PASSWORD')\n",
+            good: "DB_PASSWORD = ENV.fetch('DB_PASSWORD')\nPASSWORD_RESET_SCOPE = 'password_reset_email'\n",
         }),
     },
     Rule {

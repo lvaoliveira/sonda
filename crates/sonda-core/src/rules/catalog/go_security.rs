@@ -32,7 +32,7 @@ pub(super) static RULES: &[Rule] = &[
         example: Some(Example {
             lang: Lang::Go,
             bad: "package p\n\nfunc f() string {\n\tdbPassword := \"hunter2-prod\"\n\treturn dbPassword\n}\n",
-            good: "package p\n\nimport \"os\"\n\nfunc f() string {\n\tdbPassword := os.Getenv(\"DB_PASSWORD\")\n\treturn dbPassword\n}\n",
+            good: "package p\n\nimport \"os\"\n\nconst ScopePasswordReset = \"password_reset_email\"\n\nfunc f() string {\n\tdbPassword := os.Getenv(\"DB_PASSWORD\")\n\tclientSecret := \"clientSecret\"\n\treturn dbPassword + clientSecret\n}\n",
         }),
     },
     Rule {
@@ -228,6 +228,7 @@ fn is_credential_value(v: Node, src: &[u8]) -> bool {
         && !t.contains(char::is_whitespace)
         && !t.contains(['%', '{', '$', '<'])
         && !t.eq_ignore_ascii_case("password")
+        && !super::is_a_name_not_a_secret(t)
 }
 
 /// The name an expression assigns to: a variable, a field (`cfg.Password`).

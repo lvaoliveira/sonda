@@ -5167,6 +5167,7 @@ Compliant:
 const db = connect({ user: 'app', password: process.env.DB_PASSWORD });
 const labels = { password: 'Your password' };
 const field = { password: '' };
+const purpose = { password: 'reset_password', secret: 'clientSecret' };
 ```
 
 ## js/hardcoded-secret
@@ -10798,12 +10799,16 @@ Noncompliant:
 
 ```javascript
 const s = [10, 9, 1].sort();
+const t = words.map(w => w.length).sort();
 ```
 
 Compliant:
 
 ```javascript
 const s = [10, 9, 1].sort((a, b) => a - b);
+const names = Object.keys(o).sort();
+const ids = [...set].sort();
+const u = words.map(w => w.toUpperCase()).sort();
 ```
 
 ## js/delete-on-array
@@ -12691,6 +12696,8 @@ Compliant:
 
 ```python
 password = os.environ['DB_PASSWORD']
+FORM_TOKEN = 'form_token'
+HEADER_NAME_CSRF_TOKEN = 'X-CSRF-Token'
 ```
 
 ## py/bind-all-interfaces
@@ -44973,9 +44980,12 @@ package p
 
 import "os"
 
+const ScopePasswordReset = "password_reset_email"
+
 func f() string {
 	dbPassword := os.Getenv("DB_PASSWORD")
-	return dbPassword
+	clientSecret := "clientSecret"
+	return dbPassword + clientSecret
 }
 ```
 
@@ -45993,6 +46003,7 @@ Compliant:
 
 ```php
 <?php
+const API_KEY_STANDARD = 'standard';
 function connect() {
     $dbPassword = getenv('DB_PASSWORD');
     return $dbPassword;
@@ -46643,6 +46654,7 @@ Compliant:
 
 ```ruby
 DB_PASSWORD = ENV.fetch('DB_PASSWORD')
+PASSWORD_RESET_SCOPE = 'password_reset_email'
 ```
 
 ## ruby/permissive-file-mode

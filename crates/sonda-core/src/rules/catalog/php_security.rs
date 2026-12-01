@@ -217,7 +217,7 @@ pub(super) static RULES: &[Rule] = &[
         example: Some(Example {
             lang: Lang::Php,
             bad: "<?php\nfunction connect() {\n    $dbPassword = 'hunter2-prod';\n    return $dbPassword;\n}\n",
-            good: "<?php\nfunction connect() {\n    $dbPassword = getenv('DB_PASSWORD');\n    return $dbPassword;\n}\n",
+            good: "<?php\nconst API_KEY_STANDARD = 'standard';\nfunction connect() {\n    $dbPassword = getenv('DB_PASSWORD');\n    return $dbPassword;\n}\n",
         }),
     },
     Rule {

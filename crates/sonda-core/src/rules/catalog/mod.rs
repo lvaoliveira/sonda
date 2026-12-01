@@ -163,6 +163,25 @@ const NOT_A_CREDENTIAL: &[&str] = &[
     "length",
     "policy",
     "hash",
+    // Measured on twenty open-source repositories: names about a
+    // credential's handling, not holding one (`ScopePasswordResetEmail`,
+    // `ErrSitekeySecretMismatch`, `SecretsInherit`, `INVALID_PASSWORD`,
+    // `OUTPUT_TOKENS`, `SECRET_MASK`).
+    "reset",
+    "scope",
+    "dir",
+    "mismatch",
+    "inherit",
+    "prefix",
+    "mask",
+    "tokens",
+    "invalid",
+    "error",
+    "purpose",
+    "status",
+    "count",
+    "limit",
+    "redacted",
 ];
 
 pub(super) fn is_credential_name(name: &str) -> bool {
@@ -229,11 +248,27 @@ fn names_another_setting(value: &str) -> bool {
             .any(|w| lower.contains(w))
 }
 
+/// A value that is a name, not a secret: letters joined by `_`, `-`, `:`,
+/// `.` or `/` and nothing else, with no digit anywhere. `"password_reset_email"`,
+/// `"X-CSRF-Token"`, `"clientSecret"`, `"standard"`, `"REDACTED"`, `"/etc/secrets"`
+/// name a scope, a header, a field, a mode or a path; a credential someone
+/// typed has a digit or a symbol in it (`"hunter2"`, `"s3cr3t-value"`). Measured
+/// on twenty open-source repositories, every reported value of this shape was
+/// a name. A lowercase word used as a password (`"letmein"`) is the trade-off.
+pub(super) fn is_a_name_not_a_secret(value: &str) -> bool {
+    !value.is_empty()
+        && !value.chars().any(|c| c.is_ascii_digit())
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphabetic() || matches!(c, '_' | '-' | ':' | '.' | '/'))
+}
+
 /// Whether the text of a string a credential's name is assigned could be the
-/// credential: not empty, a placeholder, a mask, a format or the name of
-/// another setting.
+/// credential: not empty, a placeholder, a mask, a format, the name of
+/// another setting or a name of any kind.
 pub(super) fn looks_like_a_secret(t: &str) -> bool {
     t.len() >= 4
+        && !is_a_name_not_a_secret(t)
         && !t.contains(char::is_whitespace)
         && !t.contains(['%', '{', '$', '<'])
         && !PLACEHOLDERS.iter().any(|w| t.to_ascii_lowercase().contains(w))
@@ -447,6 +482,31 @@ pub(super) fn no_arguments(node: Node, _: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn names_are_not_secrets() {
+        for name in [
+            "password_reset_email",
+            "X-CSRF-Token",
+            "clientSecret",
+            "standard",
+            "REDACTED",
+            "/etc/secrets",
+            "transition:",
+            "test-access-key",
+        ] {
+            assert!(super::is_a_name_not_a_secret(name), "{name}");
+        }
+        for secret in [
+            "hunter2",
+            "s3cr3t-value",
+            "Tr0ub4dor&3",
+            "aB3dE5fG7hJ9kL1mN3pQ",
+            "28P01",
+        ] {
+            assert!(!super::is_a_name_not_a_secret(secret), "{secret}");
+        }
+    }
+
     use super::*;
 
     /// A module lists only its own rules as off by default, so the list
