@@ -1,6 +1,7 @@
 //! JavaScript and TypeScript rules for security-sensitive configuration:
 //! framework and library options that weaken a defense (ADR-0007, batch 1).
 
+use super::js::{attribute, opening_tag, static_value};
 use super::prelude::*;
 
 pub(super) static RULES: &[Rule] = &[
@@ -234,13 +235,14 @@ pub(super) static RULES: &[Rule] = &[
     Rule {
         id: "js/table-without-headers",
         name: "Tables should have headers",
-        description: "Screen readers announce a cell by its column and row headers; a table \
-                      without any <th> leaves them guessing.",
-        message: "Add header cells (<th>) to this table.",
+        description: "Screen readers announce a cell by its column and row headers; a table without \
+                      a full row or column of <th> leaves them guessing. A table for layout says so \
+                      with role=\"presentation\".",
+        message: "Give this table a full row or column of header cells (<th>).",
         category: Bug,
         severity: Major,
         effort_minutes: 5,
-        sonar: &[related("S5256")],
+        sonar: &[exact("S5256")],
         check: Check::Query {
             langs: JSX,
             query: r#"(jsx_element open_tag: (jsx_opening_element name: (identifier) @n (#eq? @n "table"))) @match"#,
@@ -1030,6 +1032,11 @@ fn this_in_component<'t>(function: Node<'t>, _: &[u8]) -> Option<Node<'t>> {
     find_below(body, |n| n.kind() == "this")
 }
 
+/// A table with no full row or column of `<th>`, as SonarQube 26.7 reports
+/// it (measured): a header row anywhere counts, a `<th>` in part of a row
+/// doesn't, rows from an expression or a component get the benefit of the
+/// doubt, `role="presentation"`/`"none"` is layout, and spread props or a
+/// `role` from an expression don't exempt.
 fn table_without_headers(table: Node, src: &[u8]) -> bool {
     let tag = |n: Node| -> Option<&[u8]> {
         match n.kind() {
@@ -1040,10 +1047,11 @@ fn table_without_headers(table: Node, src: &[u8]) -> bool {
         }
     };
     let opening = table.child_by_field_name("open_tag");
-    if opening.is_some_and(|o| {
-        contains_ignoring_case(text(o, src), b"presentation")
-            || contains_ignoring_case(text(o, src), b"role=\"none\"")
-    }) {
+    let layout = opening
+        .and_then(|o| attribute(o, "role", src))
+        .and_then(|r| static_value(r, src))
+        .is_some_and(|r| matches!(r, b"presentation" | b"none"));
+    if layout {
         return false;
     }
     // Anything that could render a header we can't see counts as having one.
@@ -1052,19 +1060,49 @@ fn table_without_headers(table: Node, src: &[u8]) -> bool {
             return true;
         }
         tag(n).is_some_and(|name| {
-            name == b"th"
-                || name.first().is_some_and(u8::is_ascii_uppercase)
-                || name.contains(&b'.')
+            name.first().is_some_and(u8::is_ascii_uppercase) || name.contains(&b'.')
         })
     };
-    let mut cursor = table.walk();
-    if table
-        .children(&mut cursor)
-        .any(|c| c.kind() == "jsx_expression")
-    {
+    if contains_any(table, may_have_headers) {
         return false;
     }
-    !contains_any(table, may_have_headers)
+    let rows = header_cells_by_row(table, src);
+    let header_row = rows.iter().any(|r| r.iter().all(|&th| th));
+    let columns = rows.iter().map(Vec::len).min().unwrap_or(0);
+    let header_column = (0..columns).any(|k| rows.iter().all(|r| r[k]));
+    !(header_row || header_column)
+}
+
+/// Each `<tr>` of the table (not of a nested one), as its cells in order:
+/// true for a `<th>`, false for a `<td>`. Rows without cells are left out.
+fn header_cells_by_row(table: Node, src: &[u8]) -> Vec<Vec<bool>> {
+    let tag = |n: Node| {
+        opening_tag(n)
+            .and_then(|o| o.child_by_field_name("name"))
+            .map(|name| text(name, src))
+    };
+    let mut rows: Vec<Vec<bool>> = Vec::new();
+    let mut stack = vec![table];
+    while let Some(n) = stack.pop() {
+        if n.kind() == "jsx_element" && tag(n) == Some(b"tr") {
+            let mut c = n.walk();
+            let cells: Vec<bool> = n
+                .named_children(&mut c)
+                .filter_map(|cell| match tag(cell)? {
+                    b"th" => Some(true),
+                    b"td" => Some(false),
+                    _ => None,
+                })
+                .collect();
+            if !cells.is_empty() {
+                rows.push(cells);
+            }
+            continue;
+        }
+        let mut c = n.walk();
+        stack.extend(n.named_children(&mut c));
+    }
+    rows
 }
 
 /// Whether any node below `node` satisfies `pred`, looking inside functions
@@ -1355,6 +1393,50 @@ mod tests {
     }
 
     const JS: Lang = Lang::JavaScript;
+
+    /// Each case as SonarQube 26.7 reports S5256: a full row or column of
+    /// `<th>` anywhere clears the table; a `<th>` in part of a row doesn't;
+    /// rows from an expression or a component get the benefit of the doubt;
+    /// `role="presentation"`/`"none"` is layout; spread props and a `role`
+    /// from an expression don't exempt.
+    #[test]
+    fn table_headers_as_sonarqube_reports_them() {
+        let reported = [
+            "<table><tr><td>a</td><td>b</td></tr><tr><td>1</td><td>2</td></tr></table>",
+            "<table><tr><th>a</th><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>",
+            "<table></table>",
+            "<table><caption>Data</caption><tr><td>a</td></tr></table>",
+            "<table role={r}><tr><td>a</td></tr></table>",
+            "<table {...props}><tr><td>a</td></tr></table>",
+            "<table><tr><td><table><tr><th>x</th></tr></table></td></tr></table>",
+            "<table><><tr><td>a</td></tr></></table>",
+        ];
+        let fine = [
+            "<table><tr><th>a</th><th>b</th></tr><tr><td>1</td><td>2</td></tr></table>",
+            "<table><tr><th>a</th><td>b</td></tr><tr><th>c</th><td>d</td></tr></table>",
+            "<table><tr><td>a</td><td>b</td></tr><tr><th>1</th><th>2</th></tr></table>",
+            "<table><tr><th>a</th><td>b</td><td>c</td></tr><tr><th>d</th><td>e</td></tr></table>",
+            "<table role=\"presentation\"><tr><td>a</td></tr></table>",
+            "<table role=\"none\"><tr><td>a</td></tr></table>",
+            "<table>{rows}</table>",
+            "<table><thead><tr><th>a</th></tr></thead><tbody>{rows}</tbody></table>",
+            "<table><tbody>{rows.map((r) => <tr key={r}><td>{r}</td></tr>)}</tbody></table>",
+            "<table><tr>{cells}</tr><tr><td>c</td></tr></table>",
+            "<Table><tr><td>a</td></tr></Table>",
+        ];
+        for case in reported {
+            let src = format!("const t = (\n  {case}\n);");
+            // The nested table is reported once, for its outer table.
+            assert_eq!(flagged("js/table-without-headers", JS, &src), [2], "{case}");
+        }
+        for case in fine {
+            let src = format!("const t = (\n  {case}\n);");
+            assert!(
+                flagged("js/table-without-headers", JS, &src).is_empty(),
+                "{case}"
+            );
+        }
+    }
 
     #[test]
     fn error_handler_guarded_by_environment() {

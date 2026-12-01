@@ -1,6 +1,7 @@
 //! JavaScript and TypeScript rules.
 
 use super::prelude::*;
+use super::{js_index, js_syntax};
 use crate::semantic::Model;
 
 pub(super) static RULES: &[Rule] = &[
@@ -90,22 +91,26 @@ pub(super) static RULES: &[Rule] = &[
     },
     Rule {
         id: "js/assignment-in-condition",
-        name: "Assignments should not be used as conditions",
-        description: "`if (x = y)` is almost always a typo for `===`. Wrap in extra parentheses if intended.",
-        message: "Did you mean '==='? Move this assignment out of the condition.",
+        name: "Assignments should not be made inside other expressions",
+        description: "`if (x = y)` is almost always a typo for `===`, and an assignment inside a call, a \
+                      calculation or a ternary gives the expression a side effect readers don't expect. \
+                      Chains (`a = b = 0`), sequences, arrow bodies, `while` conditions, `a || (a = 0)` \
+                      and a comparison of the assigned value (`(m = re.exec(s)) !== null`) are idioms, \
+                      and fine.",
+        message: "Move this assignment into a statement of its own.",
         category: Bug,
         severity: Major,
         effort_minutes: 5,
-        sonar: &[related("S1121")],
+        sonar: &[exact("S1121")],
         check: Check::Query {
             langs: JS_TS,
-            query: r#"(if_statement condition: (parenthesized_expression (assignment_expression) @match))"#,
-            filter: None,
+            query: r#"[(assignment_expression) (augmented_assignment_expression)] @match"#,
+            filter: Some(Keep(assignment_in_subexpression)),
         },
         example: Some(Example {
             lang: Lang::JavaScript,
             bad: "if (x = 5) { f(); }",
-            good: "if (x === 5) { f(); }\nif ((m = re.exec(s))) { g(); }",
+            good: "x = 5;\nif (x) { f(); }\nwhile ((m = re.exec(s)) !== null) { g(m); }",
         }),
     },
     Rule {
@@ -150,22 +155,24 @@ pub(super) static RULES: &[Rule] = &[
     },
     Rule {
         id: "js/empty-catch",
-        name: "Exceptions should not be silently swallowed",
-        description: "An empty catch block hides failures. Handle the error or explain with a comment.",
-        message: "Handle this exception or add a comment explaining why it is ignored.",
+        name: "Caught exceptions should not be ignored",
+        description: "A handler that never reads the exception it caught hides the failure, whether its \
+                      block is empty, has only a comment, or does something else. To ignore one on \
+                      purpose, catch without a binding: `catch {}`.",
+        message: "Use the caught exception (log it, rethrow it), or catch without a binding to ignore it on purpose.",
         category: CodeSmell,
         severity: Major,
         effort_minutes: 5,
-        sonar: &[related("S2486")],
+        sonar: &[exact("S2486")],
         check: Check::Query {
             langs: JS_TS,
-            query: "(catch_clause body: (statement_block) @match)",
-            filter: Some(Keep(empty_block)),
+            query: "(catch_clause) @match",
+            filter: Some(Find(ignored_exception)),
         },
         example: Some(Example {
             lang: Lang::JavaScript,
             bad: "try { f(); } catch (e) {}",
-            good: "try { f(); } catch (e) { /* best effort */ }",
+            good: "try { f(); } catch (e) { log(e); }\ntry { f(); } catch { /* best effort */ }",
         }),
     },
     Rule {
@@ -4017,6 +4024,133 @@ fn negates_an_equality(negation: Node, _: &[u8]) -> bool {
         .is_some_and(|op| EQUALITY.contains(&op.kind()))
 }
 
+/// An assignment whose value another expression uses, as SonarQube 26.7
+/// reports it (measured): not a statement of its own, a `for` header, a
+/// chain (`a = b = 0`, `let x = y = 1`; a class field's `x = this.y = 1` is
+/// reported), a sequence, an arrow body, a `while` or `do` condition,
+/// `a || (a = 0)`, `a && (a = 0)` and `a ?? (a = 0)`, or an operand of a
+/// comparison (`(m = re.exec(s)) !== null`). Parentheses alone don't help:
+/// `if ((m = re.exec(s)))` is reported.
+///
+/// Decided for the whole file in one walk that knows each node's ancestors,
+/// once: asking each assignment for its parent searches down from the root,
+/// the square of the depth on deeply nested code, and a query pattern
+/// rooted at a parent that nests (`parenthesized_expression`) keeps a
+/// state per level, the square again.
+fn assignment_in_subexpression(assignment: Node, src: &[u8]) -> bool {
+    let reported = js_index::memo(src, ("assignments_in_subexpressions", b""), || {
+        let mut found: std::collections::HashSet<(usize, usize)> = std::collections::HashSet::new();
+        let root = js_syntax::root_node(assignment);
+        js_syntax::walk_with_ancestors(root, &mut |n, ancestors| {
+            if matches!(
+                n.kind(),
+                "assignment_expression" | "augmented_assignment_expression"
+            ) && assignment_value_is_used(ancestors)
+            {
+                found.insert((n.start_byte(), n.end_byte()));
+            }
+            true
+        });
+        found
+    });
+    reported.contains(&(assignment.start_byte(), assignment.end_byte()))
+}
+
+/// Whether an assignment with these ancestors (innermost last) is inside
+/// an expression that uses its value.
+fn assignment_value_is_used(ancestors: &[Node]) -> bool {
+    let Some(p) = ancestors
+        .iter()
+        .rev()
+        .find(|a| a.kind() != "parenthesized_expression")
+    else {
+        return false;
+    };
+    match p.kind() {
+        "expression_statement"
+        | "for_statement"
+        | "sequence_expression"
+        | "variable_declarator"
+        | "assignment_expression"
+        | "augmented_assignment_expression"
+        | "arrow_function"
+        | "while_statement"
+        | "do_statement" => false,
+        "binary_expression" => !p.child_by_field_name("operator").is_some_and(|o| {
+            matches!(
+                o.kind(),
+                "==" | "!=" | "===" | "!==" | "<" | ">" | "<=" | ">=" | "||" | "&&" | "??"
+            )
+        }),
+        _ => true,
+    }
+}
+
+/// A caught exception the handler never reads, as SonarQube 26.7 reports
+/// it (measured): `catch (e) {}`, `catch (e) { /* ignore */ }`, `catch (e)
+/// { log(); }`. `catch {}`, with no binding, ignores on purpose and isn't
+/// reported. Reported at the parameter.
+fn ignored_exception<'t>(catch: Node<'t>, src: &[u8]) -> Option<Node<'t>> {
+    let param = catch.child_by_field_name("parameter")?;
+    let body = catch.child_by_field_name("body")?;
+    let mut bound: Vec<&[u8]> = Vec::new();
+    let mut stack = vec![param];
+    while let Some(n) = stack.pop() {
+        if matches!(
+            n.kind(),
+            "identifier" | "shorthand_property_identifier_pattern"
+        ) {
+            bound.push(text(n, src));
+        }
+        if n.kind() == "pair_pattern" {
+            // `{ message: m }` binds `m`, not `message`.
+            if let Some(v) = n.child_by_field_name("value") {
+                stack.push(v);
+            }
+            continue;
+        }
+        let mut c = n.walk();
+        stack.extend(n.named_children(&mut c));
+    }
+    let mut stack = vec![body];
+    while let Some(n) = stack.pop() {
+        if matches!(n.kind(), "identifier" | "shorthand_property_identifier")
+            && bound.contains(&text(n, src))
+        {
+            return None;
+        }
+        // A function whose own parameter has the name binds it anew: its
+        // body reads that one, not the exception (measured on SonarQube 26.7).
+        if matches!(
+            n.kind(),
+            "arrow_function" | "function_expression" | "function_declaration" | "method_definition"
+        ) && function_parameters(n)
+            .iter()
+            .any(|p| bound.contains(&text(*p, src)))
+        {
+            continue;
+        }
+        let mut c = n.walk();
+        stack.extend(n.named_children(&mut c));
+    }
+    Some(param)
+}
+
+/// The identifiers a function's parameter list binds directly.
+fn function_parameters(function: Node) -> Vec<Node> {
+    if let Some(p) = function.child_by_field_name("parameter") {
+        return vec![p];
+    }
+    let Some(params) = function.child_by_field_name("parameters") else {
+        return Vec::new();
+    };
+    let mut cursor = params.walk();
+    params
+        .named_children(&mut cursor)
+        .filter(|p| p.kind() == "identifier")
+        .collect()
+}
+
 fn is_empty_class(class: Node, _: &[u8]) -> bool {
     let mut cursor = class.walk();
     let extends_or_decorated = class
@@ -6146,6 +6280,107 @@ mod tests {
     }
 
     const JS: Lang = Lang::JavaScript;
+
+    /// Each case as SonarQube 26.7 reports S1121: an assignment inside
+    /// another expression, with its idioms left alone.
+    #[test]
+    fn assignments_in_subexpressions_as_sonarqube_reports_them() {
+        let reported = [
+            "if (x = 5) { g(); }",
+            "if (val = value() && check()) { g(); }",
+            "if ((m = re.exec(s))) { g(m); }",
+            "g(a = 1);",
+            "const t = (a = 1) + 2;",
+            "return (a = 1);",
+            "const x = c ? (a = 1) : 2;",
+            "(result[key] ??= []).push(item);",
+            "return (acc += x);",
+            "if (x += 1) { g(); }",
+            "switch (a = g()) { default: h(); }",
+            "return `${a = 1}`;",
+            "return [a = 1];",
+            "for (const x of (y = xs)) { g(x); }",
+        ];
+        let fine = [
+            "while (a = next()) { g(a); }",
+            "do { g(a); } while (a = next());",
+            "if ((m = re.exec(s)) !== null) { g(m); }",
+            "a = b = c = 0;",
+            "let x = y = 1;",
+            "a || (a = 0);",
+            "a && (a = 0);",
+            "a ?? (a = 0);",
+            "xs.forEach(() => a = 0);",
+            "for (i = 0; i < n; i++) { g(i); }",
+            "a = 0, b = 1, c = 2;",
+            "a += b += 1;",
+            "const x = (a = 1);",
+        ];
+        for case in reported {
+            let src = format!(
+                "function f(a, b, c, x, y, s, m, re, val, result, key, item, acc, xs, n, i) {{\n  {case}\n}}"
+            );
+            assert_eq!(
+                flagged("js/assignment-in-condition", JS, &src),
+                [2],
+                "{case}"
+            );
+        }
+        for case in fine {
+            let src = format!(
+                "function f(a, b, c, x, y, s, m, re, val, result, key, item, acc, xs, n, i) {{\n  {case}\n}}"
+            );
+            assert!(
+                flagged("js/assignment-in-condition", JS, &src).is_empty(),
+                "{case}"
+            );
+        }
+        // A class field's chain is reported, unlike a declaration's.
+        assert_eq!(
+            flagged(
+                "js/assignment-in-condition",
+                Lang::TypeScript,
+                "class K {\n  x = this.y = 1;\n}"
+            ),
+            [2]
+        );
+    }
+
+    /// Each case as SonarQube 26.7 reports S2486: the caught exception is
+    /// never read. `catch {}` without a binding is left alone, as is a use
+    /// anywhere in the block; a same-named parameter of an inner function
+    /// is another binding.
+    #[test]
+    fn ignored_exceptions_as_sonarqube_reports_them() {
+        let reported = [
+            "catch (e) {}",
+            "catch (e) { /* best effort */ }",
+            "catch (e) {\n    // ignore\n  }",
+            "catch (e) { ; }",
+            "catch (_) { h(); }",
+            "catch (problem) { h(); }",
+            "catch (e) { h(obj.e); }",
+            "catch (e) { const e2 = (e) => e; h(e2); }",
+        ];
+        let fine = [
+            "catch {}",
+            "catch (e) { log(e); }",
+            "catch (e) { throw e; }",
+            "catch (e) { e; }",
+            "catch (e) { h({ e }); }",
+            "catch ({ message }) { log(message); }",
+            "catch (e) { if (x) { log(e); } }",
+        ];
+        for case in reported {
+            let src = format!("function f() {{\n  try {{ g(); }} {case}\n}}");
+            assert_eq!(flagged("js/empty-catch", JS, &src), [2], "{case}");
+        }
+        for case in fine {
+            let src = format!("function f() {{\n  try {{ g(); }} {case}\n}}");
+            assert!(flagged("js/empty-catch", JS, &src).is_empty(), "{case}");
+        }
+        assert!(flagged("js/empty-catch", JS, "p.catch(() => {});").is_empty());
+    }
     const TS: Lang = Lang::TypeScript;
 
     #[test]

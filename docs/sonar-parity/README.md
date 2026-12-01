@@ -15,8 +15,8 @@ Refreshed by `scripts/sonar_parity.py` on 2026-11-30, against SonarQube 26.7.0.1
 
 | Language | Rules (not deprecated) | Done | Partial | Todo: syntactic | Todo: types | Todo: dataflow |
 |---|---|---|---|---|---|---|
-| JavaScript | 461 | 420 | 41 | 0 | 0 | 0 |
-| TypeScript | 481 | 440 | 41 | 0 | 0 | 0 |
+| JavaScript | 461 | 428 | 33 | 0 | 0 | 0 |
+| TypeScript | 481 | 448 | 33 | 0 | 0 | 0 |
 | Python | 397 | 384 | 12 | 1 | 0 | 0 |
 | Java | 703 | 691 | 12 | 0 | 0 | 0 |
 | C | not available on this SonarQube edition | | | | | |

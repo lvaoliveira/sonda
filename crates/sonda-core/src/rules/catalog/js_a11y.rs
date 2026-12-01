@@ -13,12 +13,14 @@ pub(super) static RULES: &[Rule] = &[
     Rule {
         id: "js/html-lang",
         name: "HTML elements should have a valid language attribute",
-        description: "Screen readers pick their pronunciation rules from the page language.",
-        message: "Add a 'lang' attribute to this <html> element.",
+        description: "Screen readers pick their pronunciation rules from the page language, so the \
+                      <html> element needs a `lang` that is a language tag: `en`, `pt-BR`, not a word \
+                      or nothing.",
+        message: "Give this <html> element a valid 'lang', such as \"en\" or \"pt-BR\".",
         category: CodeSmell,
         severity: Major,
         effort_minutes: 2,
-        sonar: &[related("S5254")],
+        sonar: &[exact("S5254")],
         check: Check::Query {
             langs: JSX,
             query: r#"(jsx_element open_tag: (jsx_opening_element name: (identifier) @n (#any-of? @n "html"))) @match
@@ -27,19 +29,20 @@ pub(super) static RULES: &[Rule] = &[
         },
         example: Some(Example {
             lang: Lang::JavaScript,
-            bad: "const p = <html><body /></html>;",
+            bad: "const p = <html><body /></html>;\nconst q = <html lang=\"english\"><body /></html>;",
             good: "const p = <html lang=\"en\"><body /></html>;",
         }),
     },
     Rule {
         id: "js/media-captions",
         name: "Media elements should have captions",
-        description: "Without a <track>, people who can't hear the audio get nothing.",
+        description: "Without a <track kind=\"captions\"> of its own, people who can't hear the audio \
+                      get nothing. A `muted` element is exempt.",
         message: "Add a <track kind=\"captions\"> to this media element.",
         category: CodeSmell,
         severity: Minor,
         effort_minutes: 5,
-        sonar: &[related("S4084")],
+        sonar: &[exact("S4084")],
         check: Check::Query {
             langs: JSX,
             query: r#"(jsx_element open_tag: (jsx_opening_element name: (identifier) @n (#any-of? @n "video" "audio"))) @match
@@ -55,12 +58,14 @@ pub(super) static RULES: &[Rule] = &[
     Rule {
         id: "js/object-alternative-content",
         name: "<object> tags should provide an alternative content",
-        description: "Browsers and assistive technology fall back to the content inside <object> when it can't be shown.",
-        message: "Give this <object> alternative content or a label.",
+        description: "Assistive technology can't render an <object>; what it announces is the content \
+                      inside it, so an empty <object> says nothing. Only its children count, not a \
+                      label attribute.",
+        message: "Put alternative content inside this <object>: text, or an <img> with alt.",
         category: CodeSmell,
         severity: Minor,
         effort_minutes: 2,
-        sonar: &[related("S5264")],
+        sonar: &[exact("S5264")],
         check: Check::Query {
             langs: JSX,
             query: r#"(jsx_element open_tag: (jsx_opening_element name: (identifier) @n (#any-of? @n "object"))) @match
@@ -70,7 +75,7 @@ pub(super) static RULES: &[Rule] = &[
         example: Some(Example {
             lang: Lang::JavaScript,
             bad: "const o = <object data={url} />;",
-            good: "const o = <object data={url} aria-label=\"Quarterly chart\" />;",
+            good: "const o = <object data={url}>The quarterly chart, as a table below.</object>;",
         }),
     },
     Rule {
@@ -328,37 +333,106 @@ fn opening_name<'s>(opening: Node, src: &'s [u8]) -> &'s [u8] {
     tag_name(opening, src).unwrap_or(b"")
 }
 
+/// `<html>` without a `lang`, or with one that isn't a language tag
+/// (measured on SonarQube 26.7: `lang=""`, `lang="english"`, `lang="en_US"`
+/// and the legacy `lang="iw"` are reported; `lang={expr}`, a bare `lang`
+/// and `lang=" en "` aren't, and spread props don't exempt).
 fn html_lacks_lang(element: Node, src: &[u8]) -> bool {
-    opening_tag(element).is_some_and(|o| !has_spread(o) && attribute(o, "lang", src).is_none())
+    let Some(opening) = opening_tag(element) else {
+        return false;
+    };
+    match attribute(opening, "lang", src) {
+        None => true,
+        // A bare `lang`, like an expression, is left alone.
+        Some(lang) => match (lang.named_child(1), static_value(lang, src)) {
+            (Some(_), Some(value)) => !is_language_tag(value.trim_ascii()),
+            _ => false,
+        },
+    }
 }
 
+/// ISO 639-1's two-letter language codes. The legacy ones (`iw`, `in`,
+/// `ji`, `jw`, `mo`) are out: SonarQube 26.7 reports them.
+const LANGUAGE_CODES: &str = "aa ab ae af ak am an ar as av ay az ba be bg bh bi bm bn bo br bs ca ce \
+ch co cr cs cu cv cy da de dv dz ee el en eo es et eu fa ff fi fj fo fr fy ga gd gl gn gu gv ha he hi \
+ho hr ht hu hy hz ia id ie ig ii ik io is it iu ja jv ka kg ki kj kk kl km kn ko kr ks ku \
+kv kw ky la lb lg li ln lo lt lu lv mg mh mi mk ml mn mr ms mt my na nb nd ne ng nl nn no nr nv ny \
+oc oj om or os pa pi pl ps pt qu rm rn ro ru rw sa sc sd se sg si sk sl sm sn so sq sr ss st su sv sw \
+ta te tg th ti tk tl tn to tr ts tt tw ty ug uk ur uz ve vi vo wa wo xh yi yo za zh zu";
+
+/// A BCP 47 language tag, as far as one file can tell: a two-letter ISO
+/// 639-1 code or a three-letter one, then script, region, variant,
+/// extension and private-use subtags of the right shapes. `english` isn't
+/// one, nor `xx`.
+fn is_language_tag(value: &[u8]) -> bool {
+    let Ok(value) = std::str::from_utf8(value) else {
+        return false;
+    };
+    let mut parts = value.split('-');
+    let Some(primary) = parts.next() else {
+        return false;
+    };
+    let primary_ok = match primary.len() {
+        2 => LANGUAGE_CODES
+            .split_whitespace()
+            .any(|c| c.eq_ignore_ascii_case(primary)),
+        3 => primary.bytes().all(|b| b.is_ascii_alphabetic()),
+        1 => primary.eq_ignore_ascii_case("x"),
+        _ => false,
+    };
+    primary_ok
+        && parts.all(|p| (1..=8).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_alphanumeric()))
+}
+
+/// The element's own children, apart from its tags.
+fn jsx_children(element: Node) -> Vec<Node> {
+    if element.kind() != "jsx_element" {
+        return Vec::new();
+    }
+    let open = element.child_by_field_name("open_tag");
+    let close = element.child_by_field_name("close_tag");
+    let mut cursor = element.walk();
+    element
+        .named_children(&mut cursor)
+        .filter(|c| Some(*c) != open && Some(*c) != close)
+        .collect()
+}
+
+/// No `<track kind="captions">` (any case) among the element's own
+/// children, and no `muted` written as true (measured on SonarQube 26.7:
+/// `muted={m}`, `muted={false}`, a `<Track>` component and spread props
+/// don't exempt).
 fn media_lacks_track(element: Node, src: &[u8]) -> bool {
     let Some(opening) = opening_tag(element) else {
         return false;
     };
-    if has_spread(opening) || attribute(opening, "muted", src).is_some() {
+    let muted =
+        attribute(opening, "muted", src).and_then(|m| static_value(m, src)) == Some(b"true");
+    if muted {
         return false;
     }
-    !collect_below(element, |n| {
-        n.kind() == "jsx_self_closing_element" || n.kind() == "jsx_opening_element"
+    !jsx_children(element).into_iter().any(|c| {
+        opening_tag(c).is_some_and(|o| {
+            opening_name(o, src) == b"track"
+                && attribute(o, "kind", src)
+                    .and_then(|k| static_value(k, src))
+                    .is_some_and(|k| k.eq_ignore_ascii_case(b"captions"))
+        })
     })
-    .into_iter()
-    .any(|n| opening_name(n, src) == b"track")
 }
 
+/// An `<object>` with nothing inside it but whitespace or a comment
+/// (measured on SonarQube 26.7: `aria-label`, `title` and spread props
+/// don't count).
 fn object_lacks_alternative(element: Node, src: &[u8]) -> bool {
-    let Some(opening) = opening_tag(element) else {
-        return false;
-    };
-    if has_spread(opening) {
-        return false;
-    }
-    let labelled = ["aria-label", "aria-labelledby", "title"]
-        .iter()
-        .any(|a| attribute(opening, a, src).is_some());
-    // A jsx_element's children: opening tag, content, closing tag.
-    let has_content = element.kind() == "jsx_element" && element.named_child_count() > 2;
-    !labelled && !has_content
+    !jsx_children(element).into_iter().any(|c| match c.kind() {
+        "jsx_text" => !text(c, src).iter().all(u8::is_ascii_whitespace),
+        "jsx_expression" => {
+            let mut cursor = c.walk();
+            c.named_children(&mut cursor).any(|n| n.kind() != "comment")
+        }
+        _ => true,
+    })
 }
 
 /// The opening element's attributes as the ARIA model reads them: each
@@ -861,16 +935,34 @@ mod tests {
             .collect()
     }
 
+    /// Each case as SonarQube 26.7 reports S4084: spread props, `muted`
+    /// from an expression or false, a track of another kind or none, and a
+    /// `<Track>` component don't count; `muted` as written and a
+    /// `<track kind="captions">` (any case) do.
     #[test]
     fn media_with_tracks_or_muted_is_fine() {
-        let src = "const a = <video src={u} />;\nconst b = <video src={u}><track kind=\"captions\" /></video>;\nconst c = <video muted src={u} />;\nconst d = <audio {...p} />;";
-        assert_eq!(flagged("js/media-captions", src), [1]);
+        let src = "const a = <video src={u} />;\nconst b = <video src={u}><track kind=\"captions\" /></video>;\nconst c = <video muted src={u} />;\nconst d = <audio {...p} />;\nconst e = <video muted={m} src={u} />;\nconst f = <video muted={false} src={u} />;\nconst g = <video src={u}><track src={t} /></video>;\nconst h = <video src={u}><track kind=\"subtitles\" /></video>;\nconst i = <video src={u}><Track kind=\"captions\" /></video>;\nconst j = <video src={u}><track kind=\"Captions\" /></video>;\nconst k = <audio {...p}><track kind=\"captions\" /></audio>;";
+        assert_eq!(flagged("js/media-captions", src), [1, 4, 5, 6, 7, 8, 9]);
     }
 
+    /// Each case as SonarQube 26.7 reports S5264: only children count, not
+    /// `aria-label`, `title` or spread props; whitespace is nothing.
     #[test]
     fn object_content() {
-        let src = "const a = <object data={u} />;\nconst b = <object data={u}>fallback</object>;\nconst c = <object data={u} title=\"t\" />;";
-        assert_eq!(flagged("js/object-alternative-content", src), [1]);
+        let src = "const a = <object data={u} />;\nconst b = <object data={u}>fallback</object>;\nconst c = <object data={u} title=\"t\" />;\nconst d = <object data={u} aria-label=\"x\" />;\nconst e = <object {...p} />;\nconst f = <object data={u}>{text}</object>;\nconst g = <object data={u}><img src=\"a.png\" alt=\"A\" /></object>;\nconst h = (\n  <object data={u}>\n  </object>\n);";
+        assert_eq!(
+            flagged("js/object-alternative-content", src),
+            [1, 3, 4, 5, 9]
+        );
+    }
+
+    /// Each case as SonarQube 26.7 reports S5254: no `lang`, an empty one,
+    /// a word, spread props; not an expression or a tag with region, script
+    /// or private-use subtags.
+    #[test]
+    fn html_lang_values() {
+        let src = "const a = <html><body /></html>;\nconst b = <html lang=\"en\"><body /></html>;\nconst c = <html lang=\"xx-invalid-123\"><body /></html>;\nconst d = <html lang={lang}><body /></html>;\nconst e = <html lang=\"\"><body /></html>;\nconst f = <html {...props}><body /></html>;\nconst g = <html lang=\"pt-BR\"><body /></html>;\nconst h = <html lang=\"english\"><body /></html>;\nconst i = <html lang=\"en-US-x-custom\"><body /></html>;";
+        assert_eq!(flagged("js/html-lang", src), [1, 3, 5, 6, 8]);
     }
 
     #[test]

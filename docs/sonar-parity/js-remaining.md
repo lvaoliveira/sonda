@@ -29,14 +29,14 @@ their batch confirms it.
 |---|---|---|
 | `S2260` | `js/parse-failure` (new) | A file the parser can't read, as an issue: the Python, Java and Rust rules exist already. Off by default, as in Sonar way. |
 | `S6679` | `js/self-compare` (new) | `x === x`, `a.b !== a.b`: a comparison whose operands read the same, token for token (ESLint's `no-self-compare`, which SonarQube runs). |
-| `S878` | `js/comma-operator` | SonarQube's exceptions beyond a `for` header, to measure. |
-| `S1121` | `js/assignment-in-condition` | SonarQube reports an assignment in any sub-expression, not only an `if` condition, with exceptions (`while ((x = next()))`, `(m = re.exec(s)) !== null`, chained `a = b = c`), to measure. |
-| `S2486` | `js/empty-catch` | What makes a `catch` count as handled besides a comment, to measure. |
-| `S7718` | `js/catch-parameter-name` | The names SonarQube accepts (`error`, `err`, a shadowed name's variant, `_` when unused), to measure. |
-| `S4084` | `js/media-captions` | A `muted` element is exempt; how `kind` is matched, to measure. |
-| `S5254` | `js/html-lang` | Whether a `lang` from an expression counts, to measure. |
-| `S5264` | `js/object-alternative-content` | Which labels and children count as alternative content, to measure. |
-| `S5256` | `js/table-without-headers` | Tables whose rows come from an expression, `role="presentation"`, nested tables, to measure. |
+| `S878` | `js/comma-operator` | Done: a sequence in parentheses of its own is tolerated, not an `if`/`while` condition's or an arrow body's. |
+| `S1121` | `js/assignment-in-condition` | Done: any sub-expression, with the measured idioms exempt. |
+| `S2486` | `js/empty-catch` | Done: the rule is "the caught exception is never read", not "empty block"; `catch {}` is accepted. |
+| `S7718` | `js/catch-parameter-name` | Done: names ending in `error`, trailing underscores, `.catch()` and `.then()` handlers. |
+| `S4084` | `js/media-captions` | Done: a direct `<track kind="captions">` child or `muted` as written; nothing else exempts. |
+| `S5254` | `js/html-lang` | Done: a valid language tag, trimmed; an expression or a bare `lang` is left alone. Known count difference: SonarQube reports `lang=""` twice. |
+| `S5264` | `js/object-alternative-content` | Done: children only; labels, spread props and comments don't count. |
+| `S5256` | `js/table-without-headers` | Done: a full row or column of `<th>`; rows from expressions get the benefit of the doubt. |
 
 ### 2. ARIA from the specification's tables (10 rules, target: ~438)
 
@@ -113,5 +113,6 @@ have. Its own design, with an ADR, after the batches above.
 | Date | Batch | Done (JS) | Notes |
 |---|---|---|---|
 | 2026-11-30 | — | 418 of 461 | Starting point, SonarQube 26.7. |
+| 2026-12-01 | 1, done | 428 of 461 | The eight `related` rules measured on SonarQube 26.7 (161 cases, two rounds, `sonda-calibrate-js-batch1` and `-1b`) and relabelled `exact`; what each measurement found is in [differences.md](differences.md). |
 | 2026-12-01 | 2, part | 420 of 461 | The ARIA model (`catalog/aria.rs`) and seven rules on it, pending measurement; see the batch's list. |
 | 2026-12-01 | 1, part | 420 of 461 | `js/parse-failure` and `js/self-compare` shipped. Reviewed on cal.com, dub, formbricks and directus: 5 `js/self-compare` findings, all genuine (four `12 === 12` placeholders, one `a ?? 0 > 0` precedence bug). The eight `related` rules of the batch wait for the comparison server. |
