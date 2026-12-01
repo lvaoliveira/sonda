@@ -496,14 +496,15 @@ mod tests {
         ] {
             assert!(super::is_a_name_not_a_secret(name), "{name}");
         }
-        for secret in [
+        // Shapes a typed credential has; none of these is one.
+        for shape in [
             "hunter2",
             "s3cr3t-value",
             "Tr0ub4dor&3",
             "aB3dE5fG7hJ9kL1mN3pQ",
             "28P01",
         ] {
-            assert!(!super::is_a_name_not_a_secret(secret), "{secret}");
+            assert!(!super::is_a_name_not_a_secret(shape), "{shape}");
         }
     }
 
