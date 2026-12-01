@@ -20,12 +20,14 @@ pub(super) static RULES: &[Rule] = &[
     Rule {
         id: "js/comma-operator",
         name: "The comma operator should not be used",
-        description: "A comma expression hides that several things happen in one statement; separate statements say it plainly.",
-        message: "Split this into separate statements.",
+        description: "A comma expression hides that several things happen in one statement; separate \
+                      statements say it plainly. Tolerated in a `for` header, and when wrapped in \
+                      parentheses of its own, which say it is meant.",
+        message: "Split this into separate statements, or wrap the comma expression in parentheses to say it is meant.",
         category: CodeSmell,
         severity: Major,
         effort_minutes: 5,
-        sonar: &[related("S878")],
+        sonar: &[exact("S878")],
         check: Check::Query {
             langs: JS_TS,
             query: r#"(sequence_expression) @match"#,
@@ -33,8 +35,8 @@ pub(super) static RULES: &[Rule] = &[
         },
         example: Some(Example {
             lang: Lang::JavaScript,
-            bad: "const x = (f(), g());",
-            good: "f();\nconst x = g();\nfor (let i = 0, j = 9; i < j; i++, j--) {}",
+            bad: "function f(a, b) { return a(), b(); }",
+            good: "f();\nconst x = g();\nconst y = (f(), g());\nfor (let i = 0, j = 9; i < j; i++, j--) {}",
         }),
     },
     Rule {
@@ -1247,21 +1249,25 @@ pub(super) static RULES: &[Rule] = &[
     Rule {
         id: "js/catch-parameter-name",
         name: "Error parameters in catch clauses should follow a naming convention",
-        description: "One name for the caught value, `error`, makes handlers look alike.",
-        message: "Rename this catch parameter to 'error'.",
+        description: "One name for the caught value, `error`, makes handlers look alike: in a `catch` \
+                      clause, a promise's `.catch()` and the rejection handler of `.then()`. A name \
+                      ending in it (`fsError`), `e`, `err`, `exception`, `cause`, `reason` and `_` \
+                      are fine too.",
+        message: "Rename this parameter to 'error', or a name ending in it.",
         category: CodeSmell,
         severity: Minor,
         effort_minutes: 2,
-        sonar: &[related("S7718")],
+        sonar: &[exact("S7718")],
         check: Check::Query {
             langs: JS_TS,
-            query: r#"(catch_clause parameter: (identifier) @p) @match"#,
-            filter: Some(Keep(catch_name_not_error)),
+            query: r#"(catch_clause) @match
+                      (call_expression function: (member_expression property: (property_identifier) @m (#any-of? @m "catch" "then"))) @match"#,
+            filter: Some(Find(badly_named_error)),
         },
         example: Some(Example {
             lang: Lang::JavaScript,
             bad: "try { f(); } catch (problem) { g(problem); }",
-            good: "try { f(); } catch (error) { g(error); }",
+            good: "try { f(); } catch (error) { g(error); }\np.catch((error) => g(error));",
         }),
     },
     Rule {
@@ -1427,10 +1433,28 @@ fn nearest_function(node: Node) -> Option<Node> {
     None
 }
 
+/// SonarQube tolerates a comma expression in a `for` header, and one wrapped
+/// in parentheses of its own: not the parentheses an `if`, `while`, `do`,
+/// `switch` or `with` has anyway, nor an arrow function's body, which need
+/// a second pair (measured on SonarQube 26.7).
 fn comma_outside_for_clause(sequence: Node, _: &[u8]) -> bool {
-    !sequence
-        .parent()
-        .is_some_and(|p| matches!(p.kind(), "for_statement" | "sequence_expression"))
+    let Some(parent) = sequence.parent() else {
+        return false;
+    };
+    match parent.kind() {
+        "for_statement" | "sequence_expression" => false,
+        "parenthesized_expression" => parent.parent().is_some_and(|p| {
+            matches!(
+                p.kind(),
+                "if_statement"
+                    | "while_statement"
+                    | "do_statement"
+                    | "switch_statement"
+                    | "with_statement"
+            ) || (p.kind() == "arrow_function" && p.child_by_field_name("body") == Some(parent))
+        }),
+        _ => true,
+    }
 }
 
 fn this_at_top_level(this: Node, _: &[u8]) -> bool {
@@ -2617,25 +2641,56 @@ fn dom_call_on_plain_names(call: Node, src: &[u8]) -> bool {
         && args.iter().all(|a| a.kind() == "identifier")
 }
 
-fn catch_name_not_error(catch: Node, src: &[u8]) -> bool {
-    let Some(name) = catch.child_by_field_name("parameter") else {
-        return false;
+/// The error parameter of a `catch` clause, a `.catch()` handler or the
+/// second handler of `.then()`, when its name isn't `error` or one
+/// SonarQube's default `ignore` list accepts (measured on SonarQube 26.7):
+/// a name ending in `error`/`Error` (`fsError`, `myerror`; not `ERROR`),
+/// `e`, `ex`, `*exception`, `*err`, `_*`, `a$1`-style names, `cause`,
+/// `reason`, each with trailing underscores allowed (`error_`, `err_`, as a
+/// name takes when the plain one is in scope). Destructured parameters are
+/// left alone.
+fn badly_named_error<'t>(node: Node<'t>, src: &[u8]) -> Option<Node<'t>> {
+    let name = match node.kind() {
+        "catch_clause" => node.child_by_field_name("parameter")?,
+        _ => {
+            let property = node
+                .child_by_field_name("function")?
+                .child_by_field_name("property")?;
+            let args = node.child_by_field_name("arguments")?;
+            let mut cursor = args.walk();
+            let handlers: Vec<Node> = args.named_children(&mut cursor).collect();
+            let handler = match text(property, src) {
+                b"catch" => *handlers.first()?,
+                _ => *handlers.get(1)?,
+            };
+            if !matches!(handler.kind(), "arrow_function" | "function_expression") {
+                return None;
+            }
+            match handler.child_by_field_name("parameter") {
+                Some(p) => p,
+                None => handler.child_by_field_name("parameters")?.named_child(0)?,
+            }
+        }
     };
-    let t = text(name, src);
-    // SonarQube's default `ignore` list: e, ex, *exception, *err, _*, a$1
-    // style names, cause and reason.
+    if name.kind() != "identifier" {
+        return None;
+    }
+    let full = text(name, src);
+    let end = full.iter().rposition(|&b| b != b'_').map_or(0, |i| i + 1);
+    let t = &full[..end];
     let lower = t.to_ascii_lowercase();
     let generated = t.len() > 2
         && t[0].is_ascii_alphanumeric()
         && t[1] == b'$'
         && t[2..].iter().all(u8::is_ascii_digit);
-    !(t == b"error"
+    let fine = t.ends_with(b"error")
         || t.ends_with(b"Error")
-        || t.starts_with(b"_")
+        || full.starts_with(b"_")
         || matches!(lower.as_slice(), b"e" | b"ex" | b"cause" | b"reason")
         || lower.ends_with(b"exception")
         || lower.ends_with(b"err")
-        || generated)
+        || generated;
+    (!fine).then_some(name)
 }
 
 fn reassigns_parameter_with_literal(statement: Node, src: &[u8]) -> bool {
@@ -2888,13 +2943,55 @@ mod tests {
     }
 
     const JS: Lang = Lang::JavaScript;
+
+    /// Each case as SonarQube 26.7 reports S7718: the names its default
+    /// `ignore` list accepts, names ending in the expected one, trailing
+    /// underscores, and the handlers of `.catch()` and `.then()`.
+    #[test]
+    fn error_parameter_names_as_sonarqube_reports_them() {
+        let reported = ["badName", "errorValue", "ERROR", "errors", "e2", "problem"];
+        let fine = [
+            "error",
+            "e",
+            "ex",
+            "err",
+            "fsError",
+            "myerror",
+            "exception",
+            "_",
+            "cause",
+            "reason",
+            "error_",
+            "err_",
+            "Error",
+            "httpErr",
+            "a$1",
+        ];
+        for name in reported {
+            let src =
+                format!("function f() {{\n  try {{ g(); }} catch ({name}) {{ log({name}); }}\n}}");
+            assert_eq!(flagged("js/catch-parameter-name", JS, &src), [2], "{name}");
+        }
+        for name in fine {
+            let src =
+                format!("function f() {{\n  try {{ g(); }} catch ({name}) {{ log({name}); }}\n}}");
+            assert!(
+                flagged("js/catch-parameter-name", JS, &src).is_empty(),
+                "{name}"
+            );
+        }
+        let promises = "p.catch((badName) => log(badName));\np.then(ok, (badName) => log(badName));\np.catch(function (badName) { log(badName); });\np.catch((error) => log(error));\np.then((badName) => log(badName));\np.catch(({ message }) => log(message));\ntry { g(); } catch ({ message }) { log(message); }";
+        assert_eq!(flagged("js/catch-parameter-name", JS, promises), [1, 2, 3]);
+    }
     const TS: Lang = Lang::TypeScript;
 
     #[test]
+    /// Each case as SonarQube 26.7 reports S878: a `for` header and a
+    /// sequence in parentheses of its own are tolerated; the parentheses of
+    /// an `if` or `while`, or an arrow body's, aren't its own.
     fn comma_expressions_outside_for_clauses() {
-        let src =
-            "for (let i = 0, j = 1; i < j; i++, j--) {}\nconst x = (a(), b());\nf((a, b, c));";
-        assert_eq!(flagged("js/comma-operator", JS, src), [2, 3]);
+        let src = "for (let i = 0, j = 1; i < j; i++, j--) {}\nconst x = (a(), b());\nf((a, b, c));\nfunction g(a, b) { return a, b; }\nif (a, b) { c(); }\nif ((a, b)) { c(); }\nwhile (a(), b()) { c(); }\nconst h = (a, b) => (a(), b());\na(), b();\nlet i; i = (a += 2, a + b);";
+        assert_eq!(flagged("js/comma-operator", JS, src), [4, 5, 7, 8, 9]);
     }
 
     #[test]

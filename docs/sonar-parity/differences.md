@@ -85,6 +85,60 @@ TypeScript ones led to the accessibility and key rules measured
   `execute` of `mysql`, `pg` and similar drivers, not `better-sqlite3`.
   sonda's rule is labelled as only related to `S2077`.
 
+## JavaScript, batch 1 of the parity plan, measured
+
+Eight rules that were `related`, measured on SonarQube 26.7 with 161 small
+files (`sonda-calibrate-js-batch1` and `-1b`), one case each, until both
+tools agreed on every file ([js-remaining.md](js-remaining.md)):
+
+- **S878, the comma operator.** Tolerated in a `for` header and when the
+  sequence has parentheses of its own: `x = (a, b)`, `g((a, b))`,
+  `return (a, b)`. The parentheses of an `if`, `while`, `do`, `switch` head
+  or an arrow function's body don't count as its own: `if (a, b)` and
+  `(a, b) => (a(), b())` are reported, `if ((a, b))` isn't.
+- **S1121, assignments in sub-expressions.** Reported in a call's argument,
+  a calculation, a ternary branch, a `return`, an `if` or `switch` head
+  (double parentheses don't help), a template, an array, `for...of`'s
+  right side, and a class field's chain (`x = this.y = 1`). Not reported:
+  a statement, a `for` header, `a = b = 0`, `let x = y = 1`,
+  `const x = (a = 1)`, `a = 0, b = 1`, `() => a = 0`, a `while`/`do`
+  condition, `a || (a = 0)`, `a && (a = 0)`, `a ?? (a = 0)`, and an operand
+  of a comparison. Augmented assignments (`+=`, `??=`) follow the same
+  rules.
+- **S2486, ignored exceptions.** The rule is "the caught exception is never
+  read", not "empty block": `catch (e) { /* ignore */ }` and
+  `catch (_) { h(); }` are reported; `catch {}` with no binding isn't, nor
+  is `catch (e) { e; }` or `h({ e })`. A same-named parameter of an inner
+  function is another binding (`const e2 = (e) => e` doesn't count), a
+  property `obj.e` isn't a read. A promise's `.catch(() => {})` isn't this
+  rule's.
+- **S7718, error parameter names.** Accepted: `error`, a name ending in
+  `error` or `Error` (`myerror`, `fsError`; not `ERROR`), the default
+  `ignore` list (`e`, `ex`, `*exception`, `*err`, `_*`, `a$1`, `cause`,
+  `reason`), and trailing underscores (`error_`, `err_`). Reported in a
+  `catch` clause, a `.catch()` handler and `.then()`'s second handler, as
+  arrow or function expressions; a destructured parameter is left alone.
+- **S4084, captions.** Cleared by a direct `<track kind="captions">` child,
+  `kind` in any case, or `muted` written as true. Not by `muted={m}`,
+  `muted={false}`, a `<Track>` component, a track in an expression, a track
+  without `kind` or of another kind, or spread props.
+- **S5254, the `lang` of `<html>`.** Reported when missing, empty, or not a
+  language tag (`english`, `en_US`, the legacy `iw`); `lang=""` gets two
+  issues. Not reported: an expression, a bare `lang`, `" en "`, a
+  three-letter code, script, region, variant and private-use subtags.
+  Spread props don't exempt.
+- **S5264, `<object>` content.** Only children count: text, an expression,
+  an element. `aria-label`, `aria-labelledby`, `title`, spread props,
+  whitespace and a comment don't. A nested empty `<object>` is reported
+  for itself.
+- **S5256, table headers.** Cleared by a full row or a full column of
+  `<th>` anywhere in the table, by rows or cells from an expression or a
+  component, and by `role="presentation"`/`"none"`. Reported when the
+  `<th>` are only part of a row, when the table is empty or has only a
+  caption, when its rows are in a fragment, when a `role` is an expression
+  or props are spread, and for an outer table whose only `<th>` are in a
+  nested one.
+
 ## Cognitive complexity, measured
 
 SonarQube's JavaScript and TypeScript analyzer departs from the published

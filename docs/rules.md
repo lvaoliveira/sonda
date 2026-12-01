@@ -2603,9 +2603,9 @@ if (x == null) { g(); }
 
 ## js/assignment-in-condition
 
-**Assignments should not be used as conditions.** `if (x = y)` is almost always a typo for `===`. Wrap in extra parentheses if intended.
+**Assignments should not be made inside other expressions.** `if (x = y)` is almost always a typo for `===`, and an assignment inside a call, a calculation or a ternary gives the expression a side effect readers don't expect. Chains (`a = b = 0`), sequences, arrow bodies, `while` conditions, `a || (a = 0)` and a comparison of the assigned value (`(m = re.exec(s)) !== null`) are idioms, and fine.
 
-SonarQube: S1121 (related)
+SonarQube: S1121
 
 Noncompliant:
 
@@ -2616,8 +2616,9 @@ if (x = 5) { f(); }
 Compliant:
 
 ```javascript
-if (x === 5) { f(); }
-if ((m = re.exec(s))) { g(); }
+x = 5;
+if (x) { f(); }
+while ((m = re.exec(s)) !== null) { g(m); }
 ```
 
 ## js/no-debugger
@@ -2659,9 +2660,9 @@ const y = 2;
 
 ## js/empty-catch
 
-**Exceptions should not be silently swallowed.** An empty catch block hides failures. Handle the error or explain with a comment.
+**Caught exceptions should not be ignored.** A handler that never reads the exception it caught hides the failure, whether its block is empty, has only a comment, or does something else. To ignore one on purpose, catch without a binding: `catch {}`.
 
-SonarQube: S2486 (related)
+SonarQube: S2486
 
 Noncompliant:
 
@@ -2672,7 +2673,8 @@ try { f(); } catch (e) {}
 Compliant:
 
 ```javascript
-try { f(); } catch (e) { /* best effort */ }
+try { f(); } catch (e) { log(e); }
+try { f(); } catch { /* best effort */ }
 ```
 
 ## js/no-console
@@ -5582,9 +5584,9 @@ function Greeting(props) { return <h1>{props.name}</h1>; }
 
 ## js/table-without-headers
 
-**Tables should have headers.** Screen readers announce a cell by its column and row headers; a table without any <th> leaves them guessing.
+**Tables should have headers.** Screen readers announce a cell by its column and row headers; a table without a full row or column of <th> leaves them guessing. A table for layout says so with role="presentation".
 
-SonarQube: S5256 (related)
+SonarQube: S5256
 
 Noncompliant:
 
@@ -6110,14 +6112,14 @@ app.post('/calc', (req, res) => { res.send(String(JSON.parse(req.body.expr))); }
 
 ## js/comma-operator
 
-**The comma operator should not be used.** A comma expression hides that several things happen in one statement; separate statements say it plainly.
+**The comma operator should not be used.** A comma expression hides that several things happen in one statement; separate statements say it plainly. Tolerated in a `for` header, and when wrapped in parentheses of its own, which say it is meant.
 
-SonarQube: S878 (related)
+SonarQube: S878
 
 Noncompliant:
 
 ```javascript
-const x = (f(), g());
+function f(a, b) { return a(), b(); }
 ```
 
 Compliant:
@@ -6125,6 +6127,7 @@ Compliant:
 ```javascript
 f();
 const x = g();
+const y = (f(), g());
 for (let i = 0, j = 9; i < j; i++, j--) {}
 ```
 
@@ -7201,9 +7204,9 @@ const t = 'a\nb';
 
 ## js/catch-parameter-name
 
-**Error parameters in catch clauses should follow a naming convention.** One name for the caught value, `error`, makes handlers look alike.
+**Error parameters in catch clauses should follow a naming convention.** One name for the caught value, `error`, makes handlers look alike: in a `catch` clause, a promise's `.catch()` and the rejection handler of `.then()`. A name ending in it (`fsError`), `e`, `err`, `exception`, `cause`, `reason` and `_` are fine too.
 
-SonarQube: S7718 (related)
+SonarQube: S7718
 
 Noncompliant:
 
@@ -7215,6 +7218,7 @@ Compliant:
 
 ```javascript
 try { f(); } catch (error) { g(error); }
+p.catch((error) => g(error));
 ```
 
 ## js/default-param-fallback
@@ -7349,14 +7353,15 @@ import debounce from 'lodash/debounce';
 
 ## js/html-lang
 
-**HTML elements should have a valid language attribute.** Screen readers pick their pronunciation rules from the page language.
+**HTML elements should have a valid language attribute.** Screen readers pick their pronunciation rules from the page language, so the <html> element needs a `lang` that is a language tag: `en`, `pt-BR`, not a word or nothing.
 
-SonarQube: S5254 (related)
+SonarQube: S5254
 
 Noncompliant:
 
 ```javascript
 const p = <html><body /></html>;
+const q = <html lang="english"><body /></html>;
 ```
 
 Compliant:
@@ -7367,9 +7372,9 @@ const p = <html lang="en"><body /></html>;
 
 ## js/media-captions
 
-**Media elements should have captions.** Without a <track>, people who can't hear the audio get nothing.
+**Media elements should have captions.** Without a <track kind="captions"> of its own, people who can't hear the audio get nothing. A `muted` element is exempt.
 
-SonarQube: S4084 (related)
+SonarQube: S4084
 
 Noncompliant:
 
@@ -7385,9 +7390,9 @@ const v = <video src={url}><track kind="captions" src={vtt} /></video>;
 
 ## js/object-alternative-content
 
-**<object> tags should provide an alternative content.** Browsers and assistive technology fall back to the content inside <object> when it can't be shown.
+**<object> tags should provide an alternative content.** Assistive technology can't render an <object>; what it announces is the content inside it, so an empty <object> says nothing. Only its children count, not a label attribute.
 
-SonarQube: S5264 (related)
+SonarQube: S5264
 
 Noncompliant:
 
@@ -7398,7 +7403,7 @@ const o = <object data={url} />;
 Compliant:
 
 ```javascript
-const o = <object data={url} aria-label="Quarterly chart" />;
+const o = <object data={url}>The quarterly chart, as a table below.</object>;
 ```
 
 ## js/redundant-role
