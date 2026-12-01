@@ -32,6 +32,20 @@ results**.
 
 ### Added
 
+- `java/xss` (ADR-0027): a request's value reaching what a servlet writes to its response, a
+  `ResponseEntity`'s text body, or the text a `@ResponseBody` method or `@RestController`
+  builds and returns, within a file and across files. A response typed as JSON or text and
+  `HtmlUtils.htmlEscape`/`Encode.forHtml` aren't sinks.
+- `cs/xss` (ADR-0027): a request's value reaching `Content(x, "text/html")`,
+  `Results.Content`/`Results.Text` with an HTML type, or `Response.WriteAsync(x)`, within a
+  file and across files. `Content(x)` (text), JSON and views aren't sinks.
+- `py/xss` (ADR-0027): a request's value reaching what a Flask view returns, or Django's
+  `HttpResponse`, FastAPI's and Starlette's `HTMLResponse` and Flask's `Response`, as HTML,
+  within a file and across files. A response typed as JSON or text, `jsonify` and templates
+  aren't sinks.
+- `js/xss` (ADR-0027): a request's value reaching what an Express, Fastify or Koa response
+  sends as HTML (`res.send`, `write`, `end`), within a file and across files. A response typed
+  as JSON or text, `res.json` and `res.render` aren't sinks.
 - The web app says when a newer sonda is out, with links to its release notes and the
   upgrade steps; dismissed, it stays hidden until a later release. The server asks
   GitHub for the latest release at startup and daily ([ADR-0035](docs/adr/0035-update-check.md)),

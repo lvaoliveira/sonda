@@ -431,14 +431,19 @@ async fn changes(
     };
     let counts: Vec<(String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT severity, count(*) FROM issues
-         WHERE {column} = $1 AND NOT rule_off(project_id, rule) {fixes_only} GROUP BY severity"
+         WHERE {column} = $1 {fixes_only}
+           AND NOT EXISTS (SELECT 1 FROM project_off_rules o
+                           WHERE o.project_id = issues.project_id AND o.rule = issues.rule)
+         GROUP BY severity"
     )))
     .bind(analysis)
     .fetch_all(pool)
     .await?;
     let items: Vec<IssueRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT id, severity, category, rule, message, path, line FROM issues
-         WHERE {column} = $1 AND NOT rule_off(project_id, rule) {fixes_only}
+         WHERE {column} = $1 {fixes_only}
+           AND NOT EXISTS (SELECT 1 FROM project_off_rules o
+                           WHERE o.project_id = issues.project_id AND o.rule = issues.rule)
          ORDER BY array_position(ARRAY['blocker', 'critical', 'major', 'minor', 'info'], severity),
                   path, line, id
          LIMIT $2"

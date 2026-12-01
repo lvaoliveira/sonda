@@ -15,6 +15,7 @@ function fakeFetch(reply: (url: string, init: RequestInit) => Response) {
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 const page = { total: 3, offset: 0, limit: 1, items: [], facets: { severity: {}, category: { vulnerability: 2 }, status: {}, component: {} } }
+const counts = { open: 3, vulnerabilities: 2 }
 
 afterEach(() => localStorage.clear())
 
@@ -39,9 +40,9 @@ describe('the HTTP API client', () => {
   it("asks for a prompt with the list's filters or the chosen ids, and returns its Markdown", async () => {
     const { fn, calls } = fakeFetch(() => new Response('# Fix 2 sonda issues in shop\n', { headers: { 'Content-Type': 'text/markdown; charset=utf-8' } }))
     const api = createHttpApi('/api', fn)
-    const query = { project: 'shop', severity: [], category: ['bug' as const], status: [], component: [], language: ['csharp'], file: '', isNew: false, offset: 100, limit: 50 }
+    const query = { project: 'shop', severity: [], category: ['bug' as const], status: [], component: [], language: ['csharp'], rule: ['common/function-length'], file: '', isNew: false, offset: 100, limit: 50 }
     expect(await api.issuesPrompt(query, [3, 5])).toBe('# Fix 2 sonda issues in shop\n')
-    expect(calls[0].url).toBe('/api/issues/prompt?project=shop&category=bug&language=csharp&limit=50&ids=3%2C5')
+    expect(calls[0].url).toBe('/api/issues/prompt?project=shop&category=bug&language=csharp&rule=common%2Ffunction-length&limit=50&ids=3%2C5')
   })
 
   it('sends an expired session back to sign-in', async () => {
@@ -94,7 +95,7 @@ describe('the HTTP API client', () => {
 
   it('builds the shell from the signed-in user and real counts, leaving unknown ones out', async () => {
     const ann = { id: 2, username: 'ann', displayName: 'Ann Lee', role: 'admin', disabled: false }
-    const { fn } = fakeFetch((url) => json(url.endsWith('/session') ? { user: ann, authenticated: true, readsRequireAuth: true, version: '1.2.3' } : page))
+    const { fn } = fakeFetch((url) => json(url.endsWith('/session') ? { user: ann, authenticated: true, readsRequireAuth: true, version: '1.2.3' } : counts))
     const shell = await createHttpApi('/api', fn).shell()
     expect(shell.counts).toEqual({ projects: null, components: null, issues: 3, security: 2 })
     expect(shell.me).toBe('ann')
@@ -107,7 +108,7 @@ describe('the HTTP API client', () => {
   })
 
   it("passes on the newer release the server's update check found", async () => {
-    const { fn } = fakeFetch((url) => json(url.endsWith('/session') ? { user: null, authenticated: false, readsRequireAuth: false, version: '1.2.3', latestVersion: '1.3.0' } : page))
+    const { fn } = fakeFetch((url) => json(url.endsWith('/session') ? { user: null, authenticated: false, readsRequireAuth: false, version: '1.2.3', latestVersion: '1.3.0' } : counts))
     expect((await createHttpApi('/api', fn).shell()).latestVersion).toBe('1.3.0')
   })
 

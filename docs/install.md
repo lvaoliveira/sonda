@@ -37,7 +37,7 @@ sh install.sh
 Windows, in PowerShell:
 
 ```powershell
-$v = "0.2.1"; $f = "sonda-$v-x86_64-windows.exe"
+$v = "0.4.0"; $f = "sonda-$v-x86_64-windows.exe"
 $url = "https://github.com/lvaoliveira/sonda/releases/download/v$v"
 Invoke-WebRequest "$url/$f" -OutFile $f; Invoke-WebRequest "$url/SHA256SUMS" -OutFile SHA256SUMS
 $sums = @(Select-String -Path SHA256SUMS -Pattern " $([regex]::Escape($f))$")
@@ -89,7 +89,7 @@ as a CI check.
 `sonda: command not found`? See [If `sonda` isn't found](#if-sonda-isnt-found).
 
 **Next:** `sonda init` writes a `sonda.toml` to adjust rules, and the
-[README](../README.md#usage) has the other commands and report formats
+[CLI guide](usage.md) has the other commands and report formats
 (JSON, SARIF).
 
 ## Installing the CLI
@@ -106,7 +106,7 @@ startup files: when the directory isn't on `PATH`, it prints the commands
 that add it, for zsh, bash, fish or another shell (from `$SHELL`).
 
 ```sh
-sh install.sh --version 0.2.1        # a given release (default: the script's own)
+sh install.sh --version 0.4.0        # a given release (default: the script's own)
 sh install.sh --dir /usr/local/bin   # another directory (yours to write to)
 ```
 
@@ -120,7 +120,7 @@ binaries: `gh attestation verify install.sh --repo lvaoliveira/sonda`.
 On Linux:
 
 ```sh
-v=0.2.1 f=sonda-0.2.1-$(uname -m)-linux    # x86_64 or aarch64
+v=0.4.0 f=sonda-0.4.0-$(uname -m)-linux    # x86_64 or aarch64
 curl -fsSLO https://github.com/lvaoliveira/sonda/releases/download/v$v/$f
 curl -fsSLO https://github.com/lvaoliveira/sonda/releases/download/v$v/SHA256SUMS
 grep " $f\$" SHA256SUMS | sha256sum -c - &&
@@ -130,7 +130,7 @@ grep " $f\$" SHA256SUMS | sha256sum -c - &&
 On macOS:
 
 ```sh
-v=0.2.1 f=sonda-0.2.1-aarch64-macos
+v=0.4.0 f=sonda-0.4.0-aarch64-macos
 curl -fsSLO https://github.com/lvaoliveira/sonda/releases/download/v$v/$f
 curl -fsSLO https://github.com/lvaoliveira/sonda/releases/download/v$v/SHA256SUMS
 grep " $f\$" SHA256SUMS | shasum -a 256 -c - &&
@@ -226,7 +226,7 @@ Download the release binary rather than building it on each run:
   env:
     GH_TOKEN: ${{ github.token }}   # for gh attestation verify
   run: |
-    v=0.2.1 f=sonda-0.2.1-x86_64-linux
+    v=0.4.0 f=sonda-0.4.0-x86_64-linux
     cd "$RUNNER_TEMP"
     curl -fsSLO "https://github.com/lvaoliveira/sonda/releases/download/v$v/$f"
     curl -fsSLO "https://github.com/lvaoliveira/sonda/releases/download/v$v/SHA256SUMS"

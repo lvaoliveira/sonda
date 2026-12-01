@@ -137,7 +137,8 @@ pub async fn list(
         "SELECT i.rule, count(*), count(DISTINCT i.project_id)
          FROM issues i JOIN projects p ON p.id = i.project_id AND i.branch = p.main_branch
          WHERE i.fixed_analysis_id IS NULL AND i.status IN ('open', 'confirmed')
-           AND NOT rule_off(i.project_id, i.rule)
+           AND NOT EXISTS (SELECT 1 FROM project_off_rules o
+                           WHERE o.project_id = i.project_id AND o.rule = i.rule)
          GROUP BY i.rule",
     )
     .fetch_all(&state.pool)

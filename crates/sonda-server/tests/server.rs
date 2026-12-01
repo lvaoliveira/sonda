@@ -45,6 +45,8 @@ async fn migrations_create_the_schema_and_rerun_cleanly() {
             "issues",
             "new_code_resets",
             "project_changes",
+            // The view (migration 0030): information_schema.tables lists views too.
+            "project_off_rules",
             "project_rule_settings",
             "projects",
             "quality_gates",

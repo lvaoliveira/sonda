@@ -4,6 +4,7 @@
 use crate::ingest::Analysis;
 use serde::Serialize;
 use sqlx::PgPool;
+use std::collections::HashMap;
 
 #[derive(Debug, Serialize)]
 pub struct Summary {
@@ -183,7 +184,10 @@ pub async fn ingest(pool: &PgPool, a: Analysis) -> Result<Summary, IngestError> 
     let mut languages = Vec::with_capacity(a.files.len());
     let mut file_shas = Vec::with_capacity(a.files.len());
     let mut metrics = Vec::with_capacity(a.files.len());
+    // Each issue stores its file's language (migration 0031).
+    let mut language_of: HashMap<String, String> = HashMap::with_capacity(a.files.len());
     for f in a.files {
+        language_of.insert(f.path.clone(), f.language.clone());
         paths.push(f.path);
         languages.push(f.language);
         file_shas.push(f.sha256.to_vec());
@@ -238,7 +242,8 @@ pub async fn ingest(pool: &PgPool, a: Analysis) -> Result<Summary, IngestError> 
     let n = a.issues.len();
     let mut cols = IssueColumns::with_capacity(n);
     for i in a.issues {
-        cols.push(i);
+        let language = language_of.get(&i.path).cloned();
+        cols.push(i, language);
     }
     let reopened: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM issues
@@ -253,18 +258,19 @@ pub async fn ingest(pool: &PgPool, a: Analysis) -> Result<Summary, IngestError> 
     let inserted: Vec<bool> = sqlx::query_scalar(
         "INSERT INTO issues (project_id, branch, fingerprint, rule, severity, category,
              message, path, line, col, end_line, end_col, effort_minutes, is_new, flow,
-             first_analysis_id, last_analysis_id)
+             language, first_analysis_id, last_analysis_id)
          SELECT $1, $2, u.*, $3, $3
          FROM UNNEST($4::bytea[], $5::text[], $6::text[], $7::text[], $8::text[],
                      $9::text[], $10::int4[], $11::int4[], $12::int4[], $13::int4[],
-                     $14::int4[], $15::bool[], $16::jsonb[]) AS u
+                     $14::int4[], $15::bool[], $16::jsonb[], $17::text[]) AS u
          ON CONFLICT (project_id, branch, fingerprint) DO UPDATE SET
              rule = EXCLUDED.rule, severity = EXCLUDED.severity,
              category = EXCLUDED.category, message = EXCLUDED.message,
              path = EXCLUDED.path, line = EXCLUDED.line, col = EXCLUDED.col,
              end_line = EXCLUDED.end_line, end_col = EXCLUDED.end_col,
              effort_minutes = EXCLUDED.effort_minutes, is_new = EXCLUDED.is_new,
-             flow = EXCLUDED.flow, last_analysis_id = EXCLUDED.last_analysis_id,
+             flow = EXCLUDED.flow, language = EXCLUDED.language,
+             last_analysis_id = EXCLUDED.last_analysis_id,
              fixed_analysis_id = NULL, rule_not_run = false
          RETURNING (xmax = 0)",
     )
@@ -284,6 +290,7 @@ pub async fn ingest(pool: &PgPool, a: Analysis) -> Result<Summary, IngestError> 
     .bind(cols.effort_minutes)
     .bind(cols.is_new)
     .bind(cols.flow)
+    .bind(cols.language)
     .fetch_all(&mut *tx)
     .await?;
     // Missing now: fixed, or set aside when the scan didn't run the rule or a
@@ -463,6 +470,8 @@ struct IssueColumns {
     effort_minutes: Vec<i32>,
     is_new: Vec<bool>,
     flow: Vec<Option<serde_json::Value>>,
+    /// The file's language; None for a file the analysis doesn't list.
+    language: Vec<Option<String>>,
 }
 
 impl IssueColumns {
@@ -481,10 +490,11 @@ impl IssueColumns {
             effort_minutes: Vec::with_capacity(n),
             is_new: Vec::with_capacity(n),
             flow: Vec::with_capacity(n),
+            language: Vec::with_capacity(n),
         }
     }
 
-    fn push(&mut self, i: crate::ingest::StoredIssue) {
+    fn push(&mut self, i: crate::ingest::StoredIssue, language: Option<String>) {
         self.fingerprint.push(i.fingerprint.to_vec());
         self.rule.push(i.rule);
         self.severity.push(i.severity);
@@ -498,5 +508,6 @@ impl IssueColumns {
         self.effort_minutes.push(i.effort_minutes);
         self.is_new.push(i.is_new);
         self.flow.push(i.flow);
+        self.language.push(language);
     }
 }

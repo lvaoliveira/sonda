@@ -1648,6 +1648,7 @@ dependencies = [
  "ignore",
  "proptest",
  "rayon",
+ "regex-syntax",
  "rustix",
  "seccompiler",
  "serde",

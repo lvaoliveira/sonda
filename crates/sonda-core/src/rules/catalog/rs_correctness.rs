@@ -473,7 +473,7 @@ pub(super) fn method_is(call: Node, src: &[u8], names: &[&str]) -> bool {
 
 /// The last segment of the path a function call names: `repeat` in
 /// `std::iter::repeat::<u8>(1)`. None for a method call.
-fn function_name<'a>(call: Node, src: &'a [u8]) -> Option<&'a [u8]> {
+pub(super) fn function_name<'a>(call: Node, src: &'a [u8]) -> Option<&'a [u8]> {
     let mut f = call.child_by_field_name("function")?;
     if f.kind() == "generic_function" {
         f = f.child_by_field_name("function")?;

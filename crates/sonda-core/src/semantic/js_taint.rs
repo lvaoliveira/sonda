@@ -431,6 +431,26 @@ const RESPONSE_SINKS: &[(&str, SinkKind, Args)] = &[
     ("location", SinkKind::Redirect, Args::First),
     ("sendFile", SinkKind::Path, Args::First),
     ("download", SinkKind::Path, Args::First),
+    // A string sent without a type is HTML (Express's `send`).
+    ("send", SinkKind::Html, Args::First),
+    ("write", SinkKind::Html, Args::First),
+    ("end", SinkKind::Html, Args::First),
+];
+
+/// The response's methods that return it, to call another on.
+const RESPONSE_CHAIN: &[&str] = &[
+    "status",
+    "type",
+    "contentType",
+    "set",
+    "header",
+    "setHeader",
+    "append",
+    "cookie",
+    "links",
+    "vary",
+    "code",
+    "writeHead",
 ];
 
 /// Names a response goes by outside a handler's own parameters.
@@ -544,7 +564,8 @@ fn might_have_sinks(src: &[u8], kind: SinkKind) -> bool {
             b"undici",
         ],
         SinkKind::Code => &[b"eval", b"Function", b"vm", b"setTimeout", b"setInterval"],
-        SinkKind::XPath | SinkKind::Ldap | SinkKind::Format | SinkKind::Html => &[],
+        SinkKind::Html => &[b"send", b"write", b"end"],
+        SinkKind::XPath | SinkKind::Ldap | SinkKind::Format => &[],
     };
     words.iter().any(|w| has(w))
 }
@@ -1420,6 +1441,7 @@ impl<'a, 't> Cx<'a, 't> {
             Some(import) => self.module_propagates(&import.module, import.member.as_deref()),
             None => {
                 self.decl(callee).is_none()
+                    && !(self.kind == SinkKind::Html && name.starts_with("encodeURI"))
                     && (PROPAGATING_GLOBALS.contains(&name)
                         || name == "encodeURIComponent"
                             && !matches!(self.kind, SinkKind::Redirect | SinkKind::Ssrf))
@@ -1457,7 +1479,10 @@ impl<'a, 't> Cx<'a, 't> {
         {
             return self.any_argument_taint(call, state, d);
         }
-        if !PROPAGATING_METHODS.contains(&name) || self.replaces_origin(call, name) {
+        if !PROPAGATING_METHODS.contains(&name)
+            || self.replaces_origin(call, name)
+            || self.escapes_html(call, name)
+        {
             return None;
         }
         self.taint(receiver, state, d).or_else(|| {
@@ -2299,6 +2324,9 @@ impl<'a, 't> Cx<'a, 't> {
             SinkKind::Redirect | SinkKind::Path if self.is_response(receiver, state) => {
                 self.response_sink(name, &args)
             }
+            SinkKind::Html if self.is_response(receiver, state) && !self.sends_other_type(call) => {
+                self.response_sink(name, &args)
+            }
             SinkKind::Sql if SQL_RAW.contains(&name) || SQL_QUERY.contains(&name) => {
                 Some((name.to_string(), args.iter().take(1).copied().collect()))
             }
@@ -2390,8 +2418,50 @@ impl<'a, 't> Cx<'a, 't> {
             "member_expression" => n
                 .child_by_field_name("property")
                 .is_some_and(|p| matches!(self.text(p), "response" | "res")),
+            // `res.status(404).send(x)`: the response again.
+            "call_expression" => method(n).is_some_and(|(receiver, name)| {
+                RESPONSE_CHAIN.contains(&self.text(name))
+                    && self.is_response(unwrap(receiver), state)
+            }),
             _ => false,
         }
+    }
+
+    /// Whether a response was given a type other than HTML before it sends:
+    /// `res.type('json').send(x)`, `res.set('Content-Type', 'text/plain')`.
+    fn sends_other_type(&self, call: Node) -> bool {
+        // The chain it's sent on, and the function it's in: a type set on
+        // an earlier line (`res.writeHead(404, { 'Content-Type': ... })`).
+        let mut scope = call;
+        while let Some(parent) = scope.parent() {
+            scope = parent;
+            if matches!(
+                scope.kind(),
+                "arrow_function"
+                    | "function_expression"
+                    | "function_declaration"
+                    | "method_definition"
+                    | "generator_function"
+                    | "generator_function_declaration"
+            ) {
+                break;
+            }
+        }
+        let text = self.text(scope).to_ascii_lowercase();
+        (text.contains(".type(") || text.contains(".contenttype(") || text.contains("content-type"))
+            && !text.contains("html")
+    }
+
+    /// `s.replace(/</g, '&lt;')`: a value with its markup escaped.
+    fn escapes_html(&self, call: Node, name: &str) -> bool {
+        self.kind == SinkKind::Html
+            && matches!(name, "replace" | "replaceAll")
+            && arguments(call).iter().skip(1).any(|a| {
+                let with = self.text(*a);
+                ["&lt;", "&gt;", "&amp;", "&quot;", "&#"]
+                    .iter()
+                    .any(|e| with.contains(e))
+            })
     }
 
     fn has_key(&self, object: Node, key: &str) -> bool {
@@ -3129,6 +3199,7 @@ mod tests {
     const CMD: &str = "js/command-injection";
     const PATH: &str = "js/path-injection";
     const REDIRECT: &str = "js/open-redirect";
+    const XSS: &str = "js/xss";
     const SSRF: &str = "js/ssrf";
     const CODE: &str = "js/code-injection";
 
@@ -3345,6 +3416,46 @@ mod tests {
             "fs.readFile('/srv/static.txt', () => {});",
         ] {
             assert!(js(PATH, &route(head, body)).is_empty(), "{body}");
+        }
+    }
+
+    #[test]
+    fn xss_follows_a_request_value_into_what_a_response_sends() {
+        for body in [
+            "res.send('<h1>Hello ' + req.query.name + '</h1>');",
+            "res.send(`<p>${req.params.q}</p>`);",
+            "const name = req.body.name; res.status(200).send('Hi ' + name);",
+            "res.set('X-A', 'b').status(404).send(req.query.msg);",
+            "res.type('html').send(req.query.page);",
+            "res.write('<b>' + req.query.q); res.end();",
+            "res.end(req.query.q);",
+            "res.send(req.query.q.trim().toUpperCase());",
+        ] {
+            assert_eq!(js(XSS, &route("", body)).len(), 1, "{body}");
+        }
+        let koa = "router.get('/a', async (ctx) => { ctx.res.end(ctx.query.q); });";
+        assert_eq!(js(XSS, koa).len(), 1);
+        assert_eq!(
+            ts(XSS, &route("", "res.send(req.query.name as string);")).len(),
+            1
+        );
+        for body in [
+            "res.send('<h1>Hello</h1>');",
+            "res.send(escapeHtml(req.query.name));",
+            "res.send(encodeURIComponent(req.query.name));",
+            "res.send(req.query.name.replace(/</g, '&lt;'));",
+            "res.send(String(req.query.name).replaceAll('&', '&amp;'));",
+            "res.send(parseInt(req.query.n));",
+            "res.json({ name: req.query.name });",
+            "res.type('json').send(req.query.q);",
+            "res.set('Content-Type', 'text/plain').send(req.query.q);",
+            "res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('no ' + req.body.id);",
+            "res.setHeader('content-type', 'text/plain'); res.end(req.query.q);",
+            "res.render('hello', { name: req.query.name });",
+            "const n = req.query.n; stream.write(n);",
+            "other.send(req.query.q);",
+        ] {
+            assert!(js(XSS, &route("", body)).is_empty(), "{body}");
         }
     }
 

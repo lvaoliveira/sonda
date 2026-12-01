@@ -177,6 +177,32 @@ const CONTROLLER_REDIRECTS: &[&str] = &[
 ];
 
 const METHOD_SINKS: &[MethodSink] = &[
+    // What a response writes or sends as content is a page, unless typed
+    // otherwise (`Content(x)` is text; `Content(x, "text/html")` is HTML).
+    MethodSink {
+        kind: SinkKind::Html,
+        declaring: "Microsoft.AspNetCore.Http.HttpResponseWritingExtensions",
+        methods: &["WriteAsync"],
+        args: &[0],
+    },
+    MethodSink {
+        kind: SinkKind::Html,
+        declaring: CONTROLLER_BASE,
+        methods: &["Content"],
+        args: &[0],
+    },
+    MethodSink {
+        kind: SinkKind::Html,
+        declaring: "Microsoft.AspNetCore.Http.Results",
+        methods: &["Content", "Text"],
+        args: &[0],
+    },
+    MethodSink {
+        kind: SinkKind::Html,
+        declaring: "Microsoft.AspNetCore.Http.TypedResults",
+        methods: &["Content", "Text"],
+        args: &[0],
+    },
     MethodSink {
         kind: SinkKind::Command,
         declaring: "System.Diagnostics.Process",
@@ -1386,7 +1412,8 @@ fn might_have_sinks(src: &[u8], kind: SinkKind) -> bool {
         ],
         SinkKind::XPath => &[b"SelectNodes", b"SelectSingleNode", b"XPath", b"Evaluate"],
         SinkKind::Ldap => &[b"DirectorySearcher", b"Filter"],
-        SinkKind::Code | SinkKind::Format | SinkKind::Html => &[],
+        SinkKind::Html => &[b"WriteAsync", b"Content(", b"Text("],
+        SinkKind::Code | SinkKind::Format => &[],
     };
     needles.iter().any(|n| has(n))
 }
@@ -1839,7 +1866,13 @@ fn table_sink<'t>(
                     })
                     .flatten()
             };
-            let spec = resolved.or_else(response).or_else(inherited)?;
+            let spec = resolved
+                .or_else(response)
+                .or_else(|| written_sink(infer, kind, name, function))
+                .or_else(inherited)?;
+            if kind == SinkKind::Html && !sends_html(infer, n, name, &all) {
+                return None;
+            }
             let values = pick(spec.args, &all);
             (!values.is_empty()).then(|| Sink {
                 node: n,
@@ -1885,6 +1918,60 @@ fn table_sink<'t>(
         }
         _ => None,
     }
+}
+
+/// `Response.WriteAsync(html)`, which an extension method's lookup doesn't
+/// always resolve inside a controller: the sink, by the receiver's type or,
+/// when that is unknown, its name.
+fn written_sink(
+    infer: &Infer<'_, '_>,
+    kind: SinkKind,
+    name: &str,
+    function: Node,
+) -> Option<&'static MethodSink> {
+    if kind != SinkKind::Html
+        || name != "WriteAsync"
+        || function.kind() != "member_access_expression"
+    {
+        return None;
+    }
+    let receiver = function.child_by_field_name("expression")?;
+    let response = match infer.type_of(receiver) {
+        Some(t) => t.is("Microsoft.AspNetCore.Http.HttpResponse"),
+        None => {
+            let t = infer.text_of(receiver);
+            t == "Response" || t.ends_with(".Response")
+        }
+    };
+    response
+        .then(|| {
+            METHOD_SINKS
+                .iter()
+                .find(|s| s.kind == kind && s.methods.contains(&"WriteAsync"))
+        })
+        .flatten()
+}
+
+/// Whether a response call sends HTML: `Content(x, "text/html")`, or a
+/// `WriteAsync` in a method that sets no other content type.
+fn sends_html(infer: &Infer<'_, '_>, call: Node, name: &str, args: &[Node]) -> bool {
+    if matches!(name, "Content" | "Text") {
+        return args
+            .get(1)
+            .is_some_and(|t| infer.text_of(*t).to_ascii_lowercase().contains("html"));
+    }
+    let mut scope = call;
+    while let Some(parent) = scope.parent() {
+        scope = parent;
+        if matches!(
+            scope.kind(),
+            "method_declaration" | "local_function_statement" | "lambda_expression"
+        ) {
+            break;
+        }
+    }
+    let text = infer.text_of(scope).to_ascii_lowercase();
+    !text.contains("contenttype") || text.contains("html")
 }
 
 /// `new DirectorySearcher(filter)` and `searcher.Filter = filter`.
@@ -2756,6 +2843,20 @@ impl<'t> Analysis<'_, 't> {
                 )
             })
         };
+        // A value escaped for HTML: encoded as a URI part, or with its markup
+        // replaced by entities.
+        if self.kind == SinkKind::Html
+            && (name.starts_with("EscapeDataString")
+                || (name == "Replace"
+                    && args.iter().skip(1).any(|a| {
+                        let with = self.text(*a);
+                        ["&lt;", "&gt;", "&amp;", "&quot;", "&#"]
+                            .iter()
+                            .any(|e| with.contains(e))
+                    })))
+        {
+            return Vec::new();
+        }
         let mut from = Vec::new();
         if PROPAGATING_TYPES.iter().any(|k| on_type(k)) {
             from.extend(receiver);
@@ -3427,6 +3528,45 @@ mod tests {
             "using System.IO;",
             "return PhysicalFile(Path.Join(\"/tmp\", v));"
         ));
+    }
+
+    #[test]
+    fn xss_follows_a_request_value_into_a_response_sent_as_html() {
+        const XSS: &str = "cs/xss";
+        let usings = "using System.Net;\nusing System.Text.Encodings.Web;\nusing Microsoft.AspNetCore.Http;\n";
+        for body in [
+            "return Content(\"<p>\" + v + \"</p>\", \"text/html\");",
+            "return Content($\"<p>{v}</p>\", \"text/html; charset=utf-8\");",
+            "return Content(v, System.Net.Mime.MediaTypeNames.Text.Html);",
+            "var page = \"Hi \" + v; return Content(page, \"text/html\");",
+            "Response.WriteAsync(\"<b>\" + v + \"</b>\"); return null;",
+            "Response.WriteAsync(v.Trim().ToUpper()); return null;",
+        ] {
+            assert!(flagged_in(XSS, usings, body), "{body}");
+        }
+        for body in [
+            "return Content(\"<p>\" + v + \"</p>\");",
+            "return Content(v, \"text/plain\");",
+            "return Content(v, \"application/json\");",
+            "return Content(\"<p>\" + WebUtility.HtmlEncode(v) + \"</p>\", \"text/html\");",
+            "return Content(\"<p>\" + HtmlEncoder.Default.Encode(v) + \"</p>\", \"text/html\");",
+            "return Content(Uri.EscapeDataString(v), \"text/html\");",
+            "return Content(v.Replace(\"<\", \"&lt;\"), \"text/html\");",
+            "return Content(\"<p>\" + n + \"</p>\", \"text/html\");",
+            "return Content(\"<p>hello</p>\", \"text/html\");",
+            "Response.ContentType = \"text/plain\"; Response.WriteAsync(v); return null;",
+            "return Ok(v);",
+            "return Json(v);",
+            "return View((object)v);",
+        ] {
+            assert!(!flagged_in(XSS, usings, body), "{body}");
+        }
+        let minimal = "using Microsoft.AspNetCore.Builder;\nusing Microsoft.AspNetCore.Http;\n\
+                       var app = WebApplication.Create();\n\
+                       app.MapGet(\"/h\", (string name) => Results.Content(\"<p>\" + name + \"</p>\", \"text/html\"));\n";
+        assert_eq!(issues_of("cs/xss", minimal).len(), 1);
+        let typed = minimal.replace("\"text/html\"", "\"text/plain\"");
+        assert!(issues_of("cs/xss", &typed).is_empty());
     }
 
     /// A controller with `action` and other members `rest`, for T3.

@@ -60,13 +60,13 @@ export function createHttpApi(base = '/api', fetchFn: typeof fetch = (...args) =
     updateUser: (id, patch) => call<User>('PATCH', `/users/${id}`, patch),
     // Counts the server cannot give yet are null, and the shell omits them.
     shell: async () => {
-      const [session, open] = await Promise.all([call<Session>('GET', '/session'), call<IssuePage>('GET', `/issues?status=open,confirmed&limit=1`)])
+      const [session, open] = await Promise.all([call<Session>('GET', '/session'), call<{ open: number; vulnerabilities: number }>('GET', '/issues/counts')])
       const user = session.user
       return {
         org: { name: 'sonda', initials: 'S', deployment: 'self-hosted', projectCount: null },
         user: user ? { name: user.displayName, handle: `@${user.username}`, initials: initials(user.displayName) } : { name: 'Read-only', handle: 'not signed in', initials: '··' },
         isAdmin: user?.role === 'admin',
-        counts: { projects: null, components: null, issues: open.total, security: open.facets.category.vulnerability ?? 0 },
+        counts: { projects: null, components: null, issues: open.open, security: open.vulnerabilities },
         me: user?.username ?? null,
         version: session.version,
         latestVersion: session.latestVersion ?? null,

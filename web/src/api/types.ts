@@ -210,7 +210,7 @@ export type TriageStatus = Exclude<IssueStatus, 'fixed'>
 /** Statuses that need a reason, and leave the counts and the gate (ADR-0014). */
 export const DECIDED: readonly TriageStatus[] = ['accepted', 'false_positive']
 
-export type FacetKey = 'severity' | 'category' | 'status' | 'component' | 'language'
+export type FacetKey = 'severity' | 'category' | 'status' | 'component' | 'language' | 'rule'
 
 /** Filters and paging for `issues()`. Empty lists match everything. */
 /** The most issues one prompt for an AI assistant carries, as the server limits it. */
@@ -230,6 +230,8 @@ export interface IssueQuery {
   file: string
   /** Languages as sonda names them: `csharp`, `typescript`, ... */
   language: string[]
+  /** Rule ids, such as `common/cognitive-complexity`. */
+  rule: string[]
   assignee?: string
   isNew: boolean
   offset: number
@@ -269,6 +271,8 @@ export interface IssuePage {
   items: IssueSummary[]
   /** Count per value, each facet ignoring its own selection: `project` counts every project's. */
   facets: Record<FacetKey | 'project', Record<string, number>>
+  /** The name of each rule in the `rule` facet, by id. */
+  ruleNames: Record<string, string>
 }
 
 export interface IssueEvent {

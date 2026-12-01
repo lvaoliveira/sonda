@@ -308,7 +308,8 @@ pub async fn get_overview(
         .collect();
     let issues: Vec<TrackedIssue> = sqlx::query_as::<_, IssueRow>(
         "SELECT i.project_id, i.severity, i.category,
-                i.status IN ('accepted', 'false_positive') OR rule_off(i.project_id, i.rule),
+                i.status IN ('accepted', 'false_positive')
+                OR (i.project_id, i.rule) IN (SELECT project_id, rule FROM project_off_rules),
                 extract(epoch FROM fa.received_at)::float8,
                 extract(epoch FROM xa.received_at)::float8, i.rule_not_run,
                 i.first_analysis_id = first.id
@@ -346,7 +347,8 @@ pub async fn get_overview(
          JOIN (SELECT project_id, branch, min(id) AS id FROM analyses GROUP BY 1, 2) first
            ON first.project_id = i.project_id AND first.branch = i.branch
          WHERE i.fixed_analysis_id IS NULL AND i.status NOT IN ('accepted', 'false_positive')
-           AND NOT rule_off(i.project_id, i.rule)
+           AND NOT EXISTS (SELECT 1 FROM project_off_rules o
+                           WHERE o.project_id = i.project_id AND o.rule = i.rule)
            AND i.severity IN ('blocker', 'critical') AND fa.received_at >= to_timestamp($1)
            AND i.first_analysis_id <> first.id
          ORDER BY array_position(ARRAY['blocker', 'critical'], i.severity), fa.received_at DESC",

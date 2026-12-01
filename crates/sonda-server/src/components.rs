@@ -59,6 +59,10 @@ pub(crate) fn components(
     codeowners: Option<&str>,
 ) -> Vec<ComponentRow> {
     let owners = codeowners.map(CodeOwners::parse);
+    // By path, so the owner a tie goes to (`CodeOwners::majority`: the first
+    // seen) doesn't depend on the order the rows came in.
+    let mut files: Vec<&(String, String, i64)> = files.iter().collect();
+    files.sort_by(|a, b| a.0.cmp(&b.0));
     let mut by_component: BTreeMap<&str, Vec<&(String, String, i64)>> = BTreeMap::new();
     for f in files {
         by_component.entry(component_of(&f.0)).or_default().push(f);
@@ -155,7 +159,9 @@ pub async fn list_components(
         "SELECT i.project_id, i.path, i.category, i.severity, i.effort_minutes FROM issues i
          JOIN projects p ON p.id = i.project_id AND i.branch = p.main_branch
          WHERE i.project_id = ANY($1) AND i.fixed_analysis_id IS NULL
-           AND i.status NOT IN ('accepted', 'false_positive') AND NOT rule_off(i.project_id, i.rule)",
+           AND i.status NOT IN ('accepted', 'false_positive')
+           AND NOT EXISTS (SELECT 1 FROM project_off_rules o
+                           WHERE o.project_id = i.project_id AND o.rule = i.rule)",
     )
     .bind(&projects)
     .fetch_all(pool)
@@ -296,7 +302,7 @@ pub async fn get_component(
     .ok_or_else(|| ApiError::BadRequest(format!("branch {branch:?} has no analyses")))?;
     let files: Vec<FileRow> = sqlx::query_as(
         "SELECT path, language, coalesce((metrics->>'ncloc')::bigint, 0)
-         FROM analysis_files WHERE analysis_id = $1 ORDER BY path",
+         FROM analysis_files WHERE analysis_id = $1",
     )
     .bind(analysis)
     .fetch_all(pool)
@@ -305,7 +311,8 @@ pub async fn get_component(
     // new code, accepted, when first seen and when fixed.
     let history: Vec<IssueHistory> = sqlx::query_as(
         "SELECT i.path, i.category, i.severity, i.effort_minutes, i.is_new,
-                i.status IN ('accepted', 'false_positive') OR rule_off(i.project_id, i.rule),
+                i.status IN ('accepted', 'false_positive')
+                OR (i.project_id, i.rule) IN (SELECT project_id, rule FROM project_off_rules),
                 extract(epoch FROM fa.received_at)::float8,
                 extract(epoch FROM xa.received_at)::float8
          FROM issues i

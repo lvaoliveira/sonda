@@ -11,6 +11,7 @@ export interface IssueFilter {
   status: IssueStatus[]
   component: string[]
   language: string[]
+  rule: string[]
   file: string
   mine: boolean
   isNew: boolean
@@ -23,6 +24,7 @@ export const DEFAULT_FILTER: IssueFilter = {
   status: ['open', 'confirmed'],
   component: [],
   language: [],
+  rule: [],
   file: '',
   mine: false,
   isNew: false,
@@ -40,6 +42,7 @@ export function toQuery(f: IssueFilter, me: string, offset: number, limit = PAGE
     status: f.status,
     component: f.component,
     language: f.language,
+    rule: f.rule,
     file: f.file,
     assignee: f.mine ? me : undefined,
     isNew: f.isNew,
@@ -53,7 +56,7 @@ export function issueSearchParams(q: IssueQuery): URLSearchParams {
   const p = new URLSearchParams()
   if (q.project) p.set('project', q.project)
   if (q.branch) p.set('branch', q.branch)
-  for (const key of ['severity', 'category', 'status', 'component', 'language'] as const) {
+  for (const key of ['severity', 'category', 'status', 'component', 'language', 'rule'] as const) {
     if (q[key].length > 0) p.set(key, q[key].join(','))
   }
   if (q.file) p.set('file', q.file)
@@ -72,7 +75,7 @@ const CATEGORY_PLURAL: Record<Category, string> = { bug: 'bugs', vulnerability: 
 /**
  * The filters a link carries in its query string, as drill-down links from
  * other screens send them: `project=`, `branch=`, `new`, `me`, `cat=`,
- * `sev=` (comma-separated), `comp=`, `lang=`, `file=`, combinable, and `issue=` to
+ * `sev=` and `rule=` (comma-separated), `comp=`, `lang=`, `file=`, combinable, and `issue=` to
  * open one of the results. Returns the filter, a description and the issue,
  * or null when there is nothing to apply. On a project's Issues tab,
  * `project` comes from the route instead of the query.
@@ -108,6 +111,11 @@ export function filterFromParams(params: URLSearchParams, routeProject?: string)
   if (lang) {
     filter.language = [lang]
     parts.push(languageLabel(lang))
+  }
+  const rule = (params.get('rule') ?? '').split(',').filter(Boolean)
+  if (rule.length > 0) {
+    filter.rule = rule
+    parts.push(rule.join(' and '))
   }
   const file = params.get('file')
   if (file) {

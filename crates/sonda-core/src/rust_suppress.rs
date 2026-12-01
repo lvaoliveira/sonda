@@ -32,6 +32,9 @@ pub(crate) static CLIPPY_LINTS: &[(&str, &str, &str, bool)] = &[
     ("never_loop", "S1751", "correctness", true),
     ("eq_op", "S1764", "correctness", true),
     ("string_to_string", "S1858", "restriction", false),
+    // Clippy folded `string_to_string` into this one, which reports
+    // `to_string` on a `String` too.
+    ("implicit_clone", "S1858", "pedantic", false),
     ("ifs_same_cond", "S1862", "correctness", true),
     ("unreadable_literal", "S2148", "pedantic", false),
     ("erasing_op", "S2185", "correctness", true),
@@ -257,6 +260,14 @@ mod tests {
             regions_of(src),
             [("S1656".to_string(), 3, 5), ("S1764".to_string(), 1, 6)]
         );
+    }
+
+    #[test]
+    fn the_lint_that_took_over_string_to_string_silences_its_key() {
+        for lint in ["string_to_string", "implicit_clone"] {
+            let regions = regions_of(&format!("#[allow(clippy::{lint})]\nfn a() {{}}\n"));
+            assert_eq!(regions, [("S1858".to_string(), 1, 2)], "{lint}");
+        }
     }
 
     #[test]

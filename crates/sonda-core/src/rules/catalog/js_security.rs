@@ -670,6 +670,25 @@ pub(super) static RULES: &[Rule] = &[
         }),
     },
     Rule {
+        id: "js/xss",
+        name: "Responses should not include a request's values unescaped",
+        description: "A value from the request that a response sends as a page runs as script in the reader's browser: it can read the page, the cookies it can see and act as the user. Express's `res.send` sends a string as HTML. Escape the value for HTML, send it as JSON or text, or render it with a template engine that escapes. The issue shows the path the value took (ADR-0027).",
+        message: "Escape this value for HTML before sending it.",
+        category: Vulnerability,
+        severity: Blocker,
+        effort_minutes: 20,
+        sonar: &[],
+        check: Check::Taint {
+            langs: JS_TS,
+            find: xss,
+        },
+        example: Some(Example {
+            lang: Lang::JavaScript,
+            bad: "app.get('/hello', (req, res) => { res.send('<h1>Hello ' + req.query.name + '</h1>'); });",
+            good: "const escapeHtml = require('escape-html'); app.get('/hello', (req, res) => { res.send('<h1>Hello ' + escapeHtml(req.query.name) + '</h1>'); });",
+        }),
+    },
+    Rule {
         id: "js/ssrf",
         name: "Server-side requests should not go to a URL from the request",
         description: "A request the server makes to a URL its caller chose can reach what only the server can: internal services, cloud metadata endpoints, the local network. Fix the host, and put only the request's values in the path or query. The issue shows the path the value took (ADR-0027).",
@@ -1482,3 +1501,4 @@ js_taint_rule_fn!(path_injection, Path);
 js_taint_rule_fn!(open_redirect, Redirect);
 js_taint_rule_fn!(ssrf, Ssrf);
 js_taint_rule_fn!(code_injection, Code);
+js_taint_rule_fn!(xss, Html);

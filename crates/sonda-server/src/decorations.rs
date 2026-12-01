@@ -367,7 +367,9 @@ async fn content(
                 line, end_line
          FROM issues
          WHERE project_id = $1 AND branch = $2 AND fixed_analysis_id IS NULL AND is_new
-           AND status::text <> ALL($3) AND NOT rule_off(project_id, rule)
+           AND status::text <> ALL($3)
+           AND NOT EXISTS (SELECT 1 FROM project_off_rules o
+                           WHERE o.project_id = issues.project_id AND o.rule = issues.rule)
          ORDER BY array_position($4::text[], severity::text), path, line",
     )
     .bind(project_id)
