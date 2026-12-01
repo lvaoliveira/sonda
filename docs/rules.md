@@ -7566,20 +7566,20 @@ const b = <button />;
 
 ## js/role-needs-focus
 
-**Elements with an interactive role should support focus.** A div that acts as a button but can't be focused can't be used from the keyboard.
+**Elements with an interactive role should support focus.** A div that acts as a button, with a click handler, but can't be focused can't be used from the keyboard. Roles reached by tabbing (button, link, checkbox, textbox and the like) need a tabIndex of 0 or more.
 
 SonarQube: S6852 (related)
 
 Noncompliant:
 
 ```javascript
-const b = <div role="button" />;
+const b = <div role="button" onClick={go} />;
 ```
 
 Compliant:
 
 ```javascript
-const b = <div role="button" tabIndex={0} />;
+const b = <div role="button" tabIndex={0} onClick={go} />;
 ```
 
 ## js/aria-on-unsupported-element
