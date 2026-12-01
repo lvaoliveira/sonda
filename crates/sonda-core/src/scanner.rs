@@ -1380,6 +1380,23 @@ mod tests {
         assert!(!out.contains("template") && !out.contains("style"));
     }
 
+    /// `dir` scanned in-process with the default configuration and rules.
+    fn scan_with_defaults(dir: &Path) -> ProjectAnalysis {
+        let cfg = Config::default();
+        let rules = RuleSet::new(&cfg.rules).unwrap();
+        let opts = ScanOptions {
+            root: dir.to_path_buf(),
+            new_code_ref: None,
+            coverage: vec![],
+            isolation: Isolation::InProcess,
+            jobs: None,
+            advisories: None,
+            baseline: Default::default(),
+            cache: None,
+        };
+        scan(&opts, &cfg, &rules).unwrap()
+    }
+
     /// A component's template uses the script's bindings: an import only the
     /// template names (as `<v-list-item>` for `VListItem`) is not unused,
     /// and neither is a top-level `const` it interpolates.
@@ -1392,19 +1409,7 @@ mod tests {
                    import { ref } from 'vue';\nconst count = ref(0);\nconst shown = ref(true);\n\
                    const columns = [{ key: 'name' }];\n</script>\n";
         std::fs::write(dir.path().join("a.vue"), sfc).unwrap();
-        let cfg = Config::default();
-        let rules = RuleSet::new(&cfg.rules).unwrap();
-        let opts = ScanOptions {
-            root: dir.path().to_path_buf(),
-            new_code_ref: None,
-            coverage: vec![],
-            isolation: Isolation::InProcess,
-            jobs: None,
-            advisories: None,
-            baseline: Default::default(),
-            cache: None,
-        };
-        let r = scan(&opts, &cfg, &rules).unwrap();
+        let r = scan_with_defaults(dir.path());
         let flagged: Vec<(&str, usize)> = r.files[0]
             .issues
             .iter()
@@ -1432,19 +1437,7 @@ mod tests {
             "fn main() {\n\tlet _x = \"\u{1b}[0m\";\n\tlet _y = \"\u{1b}[1m\";\n}\n",
         )
         .unwrap();
-        let cfg = Config::default();
-        let rules = RuleSet::new(&cfg.rules).unwrap();
-        let opts = ScanOptions {
-            root: dir.path().to_path_buf(),
-            new_code_ref: None,
-            coverage: vec![],
-            isolation: Isolation::InProcess,
-            jobs: None,
-            advisories: None,
-            baseline: Default::default(),
-            cache: None,
-        };
-        let r = scan(&opts, &cfg, &rules).unwrap();
+        let r = scan_with_defaults(dir.path());
         let paths: Vec<_> = r.files.iter().map(|f| f.path.as_str()).collect();
         assert_eq!(paths, ["ok.rs"]);
         assert_eq!(r.warnings.len(), 1, "{:?}", r.warnings);
@@ -1473,19 +1466,7 @@ mod tests {
         for (name, bytes) in files {
             std::fs::write(dir.path().join(name), bytes).unwrap();
         }
-        let cfg = Config::default();
-        let rules = RuleSet::new(&cfg.rules).unwrap();
-        let opts = ScanOptions {
-            root: dir.path().to_path_buf(),
-            new_code_ref: None,
-            coverage: vec![],
-            isolation: Isolation::InProcess,
-            jobs: None,
-            advisories: None,
-            baseline: Default::default(),
-            cache: None,
-        };
-        let r = scan(&opts, &cfg, &rules).unwrap();
+        let r = scan_with_defaults(dir.path());
         assert_eq!(r.files.len(), 4, "{:?}", r.warnings);
         for (name, bytes) in files {
             let text = decode_source(name, bytes.to_vec()).unwrap();
