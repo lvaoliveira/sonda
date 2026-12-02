@@ -9,6 +9,175 @@ file, the report formats and the public library API.
 
 New entries go in [changelog.d/](changelog.d/README.md), one file per change; a release gathers them here.
 
+## [0.4.1] - 2026-12-01
+
+Sonda ran over twenty open-source repositories (190,000 to 2 million lines;
+TypeScript, Python, Go, PHP, Rust, Vue) and the results were reviewed by
+hand; this release is what that found. TypeScript and Go syntax the grammars
+reject (type arguments on a tagged template, `typeof import("x")`, Go 1.26's
+`new` with a value) left 1 to 5% of real projects' files misparsed, with the
+rules running on the rest; it is now rewritten for the parser as newer Python
+syntax already was, and the syntax-error warning says where the parser lost
+the thread. `sonda upload` no longer refuses Vue components, files with lone
+carriage returns or Python using `lazy import` as "changed since the scan",
+the server stores a source with a NUL byte, and terminal output saved as a
+fixture no longer counts as 2,000 bugs. Four rules stop reporting what was
+never a defect: `pathlib`'s `/`, a Vue template's uses of its script's
+imports, `sort()` on arrays of strings, and credential rules on values that
+are names (`"X-CSRF-Token"`). Together, the bugs Sonda reports on those
+twenty repositories fall by 47%: see **Changed rule results**. Also: the last
+nine Rust rules, so each of SonarQube's 85 Rust keys has one; eight
+JavaScript rules made exact equivalents of theirs and the JSX accessibility
+rules reading one WAI-ARIA model; the Issues page filters by rule; and the
+web app's pages take milliseconds, not seconds, on a project with 200,000
+issues. **Upgrading:** rerun `scripts/setup-server.sh` (or pull the new
+image). Migrations 0030 and 0031 run as the server starts; 0031 fills in a
+column on every issue, a one-off that takes a moment on a large database.
+A scan reports fewer issues than 0.4.0 did on the same code; that is
+expected.
+
+### Added
+
+- The Issues page filters by rule, such as `common/cognitive-complexity`: its Filters panel
+  lists the rules with issues by name, most issues first, and a link can name them
+  (`/issues?rule=js/eqeqeq`). `GET /api/issues` and `GET /api/issues/prompt` take `rule=`
+  (comma-separated ids), and the list has a `rule` facet with `ruleNames`.
+- `js/self-compare` (SonarQube S6679): a value compared to itself, `x === x`
+  or `a.b < a.b`, which is a typo for another name or a NaN check that
+  `Number.isNaN()` says plainly. On by default.
+- `js/parse-failure` (SonarQube S2260): a JavaScript or TypeScript file the
+  parser could not read completely, as an issue, like the Python, Java and
+  Rust rules of the same name. Off by default.
+- `docs/sonar-parity/js-remaining.md` plans the 43 JavaScript keys left
+  for full parity, in five batches.
+- Nine more Rust rules, the last of SonarQube's Rust set, so each of its 85
+  keys now has one: regular expressions the `regex` crate can't parse,
+  checked with its own parser; code every branch of an `if`, or every arm
+  of a `match`, starts or ends with; closures that only call a method of
+  their argument; `to_string()` on a `String`; offsets of pointers to
+  zero-sized types; async blocks whose value is a future nobody awaits;
+  floats and `char`s transmuted into pointers; collections transmuted to
+  elements of another size or alignment; and raw slice pointers cast to
+  elements of another size. The shared-branch and closure rules are off by
+  default, as in SonarQube's profile. Each was checked against Clippy on
+  probe files that vary its pattern
+  ([ADR-0026](docs/adr/0026-rust.md), "Batch 6").
+
+### Changed
+
+- The "contains syntax errors" warning says on which line the parser first
+  lost the thread.
+- Eight JavaScript rules are now exact equivalents of their SonarQube keys
+  (S878, S1121, S2486, S7718, S4084, S5254, S5264, S5256), each measured
+  case by case on SonarQube 26.7: JavaScript parity goes from 420 to 428 of
+  461 keys, TypeScript from 440 to 448 of 481.
+- The JSX accessibility rules read one WAI-ARIA 1.2 model (roles and their
+  superclasses, `aria-*` properties and the values they take, each HTML
+  element's implicit role by its attributes, the elements that take no ARIA)
+  instead of a short list each. `js/invalid-role` now rejects abstract roles
+  and any invalid token; `js/redundant-role` knows `<input type="checkbox"
+  role="checkbox">`, `<img alt="" role="presentation">` and the other
+  elements whose role depends on an attribute, and leaves `<nav
+  role="navigation">` alone; `js/aria-invalid-value` checks every property,
+  by type; `js/noninteractive-tabindex`, `js/role-needs-focus` and
+  `js/activedescendant-focus` decide what is interactive from the model,
+  and `js/role-needs-focus` asks for a handler before it reports, as
+  SonarQube's rule does; `js/aria-on-unsupported-element` covers every
+  element the specification reserves.
+
+### Fixed
+
+- A report's `sha256` for a file is now the hash of its decoded text, the
+  same thing `sonda upload` hashes again, so a Vue component (analyzed as
+  its `<script>` block), a file with lone carriage returns and Python using
+  `lazy import` or type parameter defaults no longer stop an upload with
+  "changed since the scan". A Latin-1 Python file uploads too.
+- The server stores a source file that contains a NUL byte, shown as U+FFFD,
+  instead of failing the whole upload with "internal error": PostgreSQL's
+  `text` cannot hold the byte, a source file can.
+- Terminal output saved under a source extension (ANSI escape sequences on
+  most lines, as in a syntax highlighter's expected output) is skipped with
+  a warning, as a file that isn't UTF-8 is: such fixtures made a clean Rust
+  project show 2,344 "bugs". A source file with a few escapes in its
+  strings is still analyzed.
+- TypeScript the grammar (tree-sitter-typescript 0.23) rejects is rewritten
+  in place for the parser, as newer Python syntax already was: type arguments
+  on a tagged template (``styled.div<Props>`…` ``, ``prisma.$queryRaw<Row[]>`…` ``),
+  `typeof import("./x")` and `import("./x").Type`, `abstract override`, and
+  `export type * from`. Likewise Go 1.26's `new` with a value (`new("x")`,
+  `new(time.Date(...))`) and generic methods. Each left a syntax error in 1 to
+  5% of the files of real projects, with the rules running on the misparsed
+  rest of the file.
+- The web app's pages took seconds on a server with a project of 20,000
+  issues (the project page and the projects list, Overview, Components and
+  Rules). The server asked whether each issue's rule is off one issue at a
+  time, through a SQL function PostgreSQL can't inline; it now joins a view
+  of the rules that are off (`project_off_rules`, migration 0030). The
+  project and component pages also no longer sort an analysis's files in the
+  database, where a 40,000-file project spent 400 ms on the locale.
+- `caddy/Caddyfile` (`scripts/setup-server.sh --https`) compresses responses:
+  the rules catalog is 1.6 MB uncompressed.
+- The Issues page took ten seconds on 200,000 open issues: each issue's
+  language was looked up in its analysis's files for every list, count and
+  facet, and the six facets each scanned the issues again. Issues now store
+  their file's language (migration 0031 fills it in), and the facets without
+  a selection come from one scan with the total.
+- Every page of the web app asked for a one-issue page of all open issues
+  for the counts beside Issues and Security in its navigation; it asks
+  `GET /api/issues/counts`, which only counts.
+
+### Changed rule results
+
+- `py/incompatible-operands` no longer reports `/` with one literal operand:
+  `pathlib` joins paths with it (`Path(__file__).parent / "data"`,
+  `tmp_path / "x"`), and nothing in a file says which names are paths. Two
+  literal operands (`"a" / 2`) are still reported. On twenty open-source
+  repositories this removed about 3,000 reports, every sampled one a path.
+- In a Vue single-file component, `js/unused-import`, `js/unused-variable`
+  and the other rules that count a binding's uses now count the template's
+  uses too: a component imported as `VListItem` and used as
+  `<v-list-item>`, or a `const` the template interpolates, is no longer
+  reported. Only the `<script>` is parsed, so every template-only import was
+  reported before (3,000 times on one repository).
+- `js/sort-without-compare` reports a `sort()` or `toSorted()` without a
+  compare function only on an array known to hold numbers: a literal with a
+  number in it, or a `.map()` whose callback yields one (`x => x.length`,
+  `Number`, arithmetic). `Object.keys(o).sort()`, `[...ids].sort()` and other
+  arrays of unknown or string contents are no longer reported: on twenty
+  open-source repositories every one of 1,100 such reports was a string
+  array, which the default order sorts correctly. SonarQube's S2871 leaves
+  string arrays alone too, using the types this rule doesn't have.
+- `go/hardcoded-credentials`, `php/hardcoded-credentials`,
+  `ruby/hardcoded-credentials`, `py/hardcoded-credential` and
+  `js/hardcoded-password` no longer report a value that is a name rather
+  than a secret: letters joined by `_`, `-`, `:`, `.` or `/` with no digit
+  (`"password_reset_email"`, `"X-CSRF-Token"`, `"clientSecret"`,
+  `"standard"`, `"REDACTED"`, `"/etc/secrets"`). A lowercase word used as a
+  password (`"letmein"`) is no longer reported either; one with a digit or a
+  symbol (`"hunter2"`) still is. Names about a credential's handling
+  (`...Reset...`, `...Scope...`, `...Mismatch...`, `...Prefix...`,
+  `...Mask...`, `...Tokens`, `INVALID_...`, `...Status`, `...Limit`) are not
+  credential names in any language's rule.
+- `js/empty-catch` reports a caught exception the handler never reads, whether
+  the block is empty, has only a comment, or does something else; `catch {}`
+  without a binding is accepted as ignoring on purpose. It reported empty
+  blocks only, and `catch {}` among them.
+- `js/assignment-in-condition` reports an assignment inside any expression (a
+  call's argument, a calculation, a ternary, a `return`, a class field's
+  chain), not only an `if` condition; chains, sequences, arrow bodies,
+  `while` conditions, `a || (a = 0)` and a comparison of the assigned value
+  are left alone.
+- `js/comma-operator` tolerates a comma expression wrapped in parentheses of
+  its own, and reports one in an `if`, `while` or `switch` head or an arrow
+  body without a second pair.
+- `js/catch-parameter-name` accepts a name ending in `error` (`myerror`) and
+  trailing underscores (`error_`), and reports the handler parameter of
+  `.catch()` and the second of `.then()`.
+- `js/media-captions`, `js/html-lang`, `js/object-alternative-content` and
+  `js/table-without-headers` no longer stand down on spread props, require a
+  direct `<track kind="captions">` child, a valid language tag, children
+  rather than a label, and a full row or column of `<th>`.
+
 ## [0.4.0] - 2026-11-30
 
 Go ([ADR-0031](docs/adr/0031-go.md)), PHP ([ADR-0032](docs/adr/0032-php.md))

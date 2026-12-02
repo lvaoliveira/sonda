@@ -153,7 +153,7 @@ jobs:
           fetch-depth: 0   # sonda needs the base branch or the pushed range
       - name: Install sonda
         run: |
-          curl -fsSL https://github.com/lvaoliveira/sonda/releases/download/v0.4.0/install.sh | sh
+          curl -fsSL https://github.com/lvaoliveira/sonda/releases/download/v0.4.1/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: sonda scan . --format sarif -o sonda.sarif
       - uses: github/codeql-action/upload-sarif@v4
@@ -186,7 +186,7 @@ summary comment. It runs with Docker Compose, as a `sonda`
 container plus PostgreSQL:
 
 ```sh
-git clone --depth 1 --branch v0.4.0 https://github.com/lvaoliveira/sonda.git && cd sonda
+git clone --depth 1 --branch v0.4.1 https://github.com/lvaoliveira/sonda.git && cd sonda
 scripts/setup-server.sh   # then open http://127.0.0.1:9000
 ```
 
