@@ -5,7 +5,7 @@
 
 # Node 22 LTS, as in CI's web job. Node 25+ no longer ships corepack, which
 # installs the exact pnpm in package.json's packageManager field.
-FROM node:22-trixie-slim@sha256:68c76cfad89921b927eae28ba21407475e29d0ce450afcdbe70c1532db042b64 AS web
+FROM node:22-trixie-slim@sha256:f0960f8dc047f358e3fb428f36ccba21732194fa5f0cac849f401e63e62fb9e6 AS web
 WORKDIR /web
 RUN corepack enable
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
