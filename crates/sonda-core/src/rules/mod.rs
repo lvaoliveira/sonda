@@ -45,6 +45,8 @@ pub(crate) const GO_PARSE_FAILURE: &str = "go/parse-failure";
 pub(crate) const RUBY_PARSE_FAILURE: &str = "ruby/parse-failure";
 pub(crate) const GO_LICENSE_HEADER: &str = "go/missing-license-header";
 pub(crate) const RUBY_LICENSE_HEADER: &str = "ruby/missing-license-header";
+pub(crate) const PHP_PARSE_FAILURE: &str = "php/parse-failure";
+pub(crate) const PHP_LICENSE_HEADER: &str = "php/missing-license-header";
 pub(crate) const JS_PARSE_FAILURE: &str = "js/parse-failure";
 pub(crate) const JAVA_PACKAGE_INFO_MISSING: &str = "java/package-info-missing";
 pub(crate) const JAVA_PACKAGE_INFO_ONLY: &str = "java/package-info-only";
@@ -187,7 +189,9 @@ impl Rule {
     /// The languages it checks. A structural rule's are in its id's
     /// prefix; `common/` rules check every language.
     pub fn langs(&self) -> &'static [Lang] {
-        use crate::lang::{ALL, CPP_ONLY, CSHARP, GO, JAVA, JS_TS, NOT_RUST, PYTHON, RUBY, RUST};
+        use crate::lang::{
+            ALL, CPP_ONLY, CSHARP, GO, JAVA, JS_TS, NOT_RUST, PHP, PYTHON, RUBY, RUST,
+        };
         match self.check {
             Check::Query { langs, .. }
             | Check::Semantic { langs, .. }
@@ -201,6 +205,7 @@ impl Rule {
                 Some("rs") => RUST,
                 Some("go") => GO,
                 Some("ruby") => RUBY,
+                Some("php") => PHP,
                 _ if NOT_ON_RUST.contains(&self.id) => NOT_RUST,
                 _ => ALL,
             },
@@ -457,7 +462,7 @@ mod tests {
             assert!(
                 matches!(
                     prefix,
-                    "cs" | "cpp" | "java" | "py" | "js" | "rs" | "go" | "ruby" | "common"
+                    "cs" | "cpp" | "java" | "py" | "js" | "rs" | "go" | "ruby" | "php" | "common"
                 ),
                 "{}: no languages for its prefix",
                 r.id

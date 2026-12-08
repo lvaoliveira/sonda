@@ -24,6 +24,8 @@ pub(super) static OFF_BY_DEFAULT: &[&str] = &[
     "ruby/parse-failure",
     "go/missing-license-header",
     "ruby/missing-license-header",
+    "php/parse-failure",
+    "php/missing-license-header",
     "js/parse-failure",
     "js/missing-license-header",
     "js/dependency-not-declared",
@@ -384,6 +386,32 @@ pub(super) static RULES: &[Rule] = &[
         description: "Files should start with a comment naming the copyright holder or license. Ruby files only. \
                       SonarQube checks a header format it's given, and every file without one; this looks for \
                       the words.",
+        message: "",
+        category: CodeSmell,
+        severity: Blocker,
+        effort_minutes: 1,
+        sonar: &[related("S1451")],
+        check: Check::Structural,
+        example: None,
+    },
+    Rule {
+        id: crate::rules::PHP_PARSE_FAILURE,
+        name: "PHP parser failure",
+        description: "The file could not be parsed completely, so rules on it may miss issues. PHP files only.",
+        message: "",
+        category: CodeSmell,
+        severity: Major,
+        effort_minutes: 0,
+        sonar: &[exact("S2260")],
+        check: Check::Structural,
+        example: None,
+    },
+    Rule {
+        id: crate::rules::PHP_LICENSE_HEADER,
+        name: "Track lack of copyright and license headers",
+        description: "Files should start with a comment naming the copyright holder or license, after the \
+                      `<?php` tag. PHP files only. SonarQube checks a header format it's given, and every file \
+                      without one; this looks for the words.",
         message: "",
         category: CodeSmell,
         severity: Blocker,

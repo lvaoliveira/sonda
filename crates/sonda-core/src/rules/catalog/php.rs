@@ -1,7 +1,7 @@
 //! PHP rules, batch 1 (ADR-0032): bugs and code smells that the file's own
-//! text proves. SonarQube's PHP rules aren't tracked in `docs/sonar-parity/`
-//! yet, so these carry no SonarQube key; they follow PHPStan, Psalm and the
-//! PSR standards. PHP is dynamic, so a rule reports only what needs no
+//! text proves. They follow PHPStan, Psalm and the PSR standards; those
+//! SonarQube's PHP analyzer has too carry its key, and behave as it does
+//! (ADR-0037). PHP is dynamic, so a rule reports only what needs no
 //! types: an operand that is the same text on both sides, a function the
 //! language removed, a block that can't be reached.
 
@@ -77,7 +77,7 @@ pub(super) static RULES: &[Rule] = &[
         category: Bug,
         severity: Major,
         effort_minutes: 3,
-        sonar: &[],
+        sonar: &[exact("S1656")],
         check: Check::Query {
             langs: PHP,
             query: "(assignment_expression left: (_) right: (_)) @match",
@@ -97,7 +97,7 @@ pub(super) static RULES: &[Rule] = &[
         category: Bug,
         severity: Major,
         effort_minutes: 5,
-        sonar: &[],
+        sonar: &[exact("S1764")],
         check: Check::Query {
             langs: PHP,
             query: "(binary_expression left: (_) right: (_)) @match",
@@ -117,7 +117,7 @@ pub(super) static RULES: &[Rule] = &[
         category: Bug,
         severity: Major,
         effort_minutes: 5,
-        sonar: &[],
+        sonar: &[exact("S1862")],
         check: Check::Query {
             langs: PHP,
             query: "(if_statement condition: (_)) @match",
@@ -137,7 +137,7 @@ pub(super) static RULES: &[Rule] = &[
         category: Bug,
         severity: Major,
         effort_minutes: 5,
-        sonar: &[],
+        sonar: &[exact("S1862")],
         check: Check::Query {
             langs: PHP,
             query: "(switch_statement) @match",
@@ -152,12 +152,14 @@ pub(super) static RULES: &[Rule] = &[
     Rule {
         id: "php/unreachable-code",
         name: "Statements after a jump should not be unreachable",
-        description: "Code after a `return`, `throw`, `break`, `continue`, `goto` or `exit` in the same block never runs.",
+        description: "Code after a `return`, `throw`, `break`, `continue` or `goto` in the same block never runs, nor \
+                      code after an `if` or a `switch` all of whose ways out jump. (`exit` is a function call to \
+                      SonarQube, so code after it isn't reported.)",
         message: "Remove this unreachable code.",
         category: Bug,
         severity: Major,
         effort_minutes: 5,
-        sonar: &[],
+        sonar: &[exact("S1763")],
         check: Check::Query {
             langs: PHP,
             query: "(compound_statement) @match",
@@ -259,15 +261,15 @@ pub(super) static RULES: &[Rule] = &[
         name: "Collapsible \"if\" statements should be merged",
         description: "An `if` whose only statement is another `if`, with no `else` on either, reads better as \
                       one `if` with `&&`.",
-        message: "Merge this `if` with the one it contains.",
+        message: "Merge this `if` with the one enclosing it.",
         category: CodeSmell,
         severity: Major,
         effort_minutes: 5,
-        sonar: &[],
+        sonar: &[exact("S1066")],
         check: Check::Query {
             langs: PHP,
-            query: "(if_statement condition: (_) body: (compound_statement)) @match",
-            filter: Some(Keep(is_collapsible_if)),
+            query: "(if_statement condition: (_) body: (_)) @match",
+            filter: Some(Find(collapsible_inner_if)),
         },
         example: Some(Example {
             lang: Lang::Php,
@@ -278,16 +280,16 @@ pub(super) static RULES: &[Rule] = &[
     Rule {
         id: "php/redundant-bool-literal",
         name: "Boolean literals should not be used in comparisons",
-        description: "`$x == true` is `$x`, and `$x == false` is `!$x`. (`=== true` tests the type too, so it isn't \
-                      the same.)",
+        description: "`$x == true` is `$x`, `$x == false` is `!$x`, `!true` is `false` and `$a || false` is \
+                      `$a`. (`=== true` tests the type too, so it isn't the same.)",
         message: "Remove the comparison with a boolean literal.",
         category: CodeSmell,
         severity: Minor,
         effort_minutes: 2,
-        sonar: &[],
+        sonar: &[exact("S1125")],
         check: Check::Query {
             langs: PHP,
-            query: "(binary_expression left: (_) right: (_)) @match",
+            query: "[(binary_expression left: (_) right: (_)) (unary_op_expression)] @match",
             filter: Some(Keep(compares_with_bool_literal)),
         },
         example: Some(Example {
@@ -299,12 +301,14 @@ pub(super) static RULES: &[Rule] = &[
     Rule {
         id: "php/empty-function",
         name: "Functions should not be empty",
-        description: "A function with no statement and no comment saying why is unfinished, or no longer needed.",
+        description: "A function with no statement and no comment (in it or above it) saying why is unfinished, \
+                      or no longer needed. A constructor too; not a method of an abstract class, which \
+                      subclasses may override.",
         message: "Add a statement or a comment saying why this function is empty.",
         category: CodeSmell,
         severity: Major,
         effort_minutes: 5,
-        sonar: &[],
+        sonar: &[exact("S1186")],
         check: Check::Query {
             langs: PHP,
             query: "[(function_definition body: (compound_statement)) (method_declaration body: (compound_statement))] @match",
@@ -318,17 +322,18 @@ pub(super) static RULES: &[Rule] = &[
     },
     Rule {
         id: "php/method-name-underscore",
-        name: "Method names should be camelCase",
-        description: "PSR-1 names methods in camelCase: `parse_line` should be `parseLine`. Magic methods \
-                      (`__construct`) and PHPUnit's `test_` names are the exception.",
-        message: "Rename this method in camelCase.",
+        name: "Function and method names should comply with a naming convention",
+        description: "PSR-1 names methods in camelCase: `parse_line` and `ParseLine` should be `parseLine`. \
+                      SonarQube's default format, `^[a-z][a-zA-Z0-9]*$`, for functions too. Magic methods \
+                      (`__construct`) are the exception.",
+        message: "Rename this function in camelCase.",
         category: CodeSmell,
         severity: Minor,
         effort_minutes: 5,
-        sonar: &[],
+        sonar: &[exact("S100")],
         check: Check::Query {
             langs: PHP,
-            query: "(method_declaration name: (name) @name) @match",
+            query: "[(function_definition name: (name) @name) (method_declaration name: (name) @name)] @match",
             filter: Some(Find(underscored_method)),
         },
         example: Some(Example {
@@ -470,16 +475,72 @@ fn repeated_case<'t>(n: Node<'t>, src: &[u8]) -> Option<Node<'t>> {
     None
 }
 
-/// Whether a statement always leaves its block.
+/// Whether a statement always leaves its block: a jump, a block ending with
+/// one, an `if` with an `else` all of whose branches jump, or a `switch`
+/// with a `default` all of whose cases leave the function.
 fn jumps(s: Node) -> bool {
     match s.kind() {
-        "return_statement" | "break_statement" | "continue_statement" | "exit_statement"
-        | "goto_statement" => true,
-        "expression_statement" => s
-            .named_child(0)
-            .is_some_and(|e| e.kind() == "throw_expression"),
-        _ => false,
+        "return_statement" | "break_statement" | "continue_statement" | "goto_statement" => true,
+        "compound_statement" => last_statement(s).is_some_and(jumps),
+        "if_statement" => if_jumps(s),
+        "switch_statement" => switch_jumps(s),
+        _ => throws(s),
     }
+}
+
+/// Whether a statement is a `throw`.
+fn throws(s: Node) -> bool {
+    s.kind() == "expression_statement"
+        && s.named_child(0)
+            .is_some_and(|e| e.kind() == "throw_expression")
+}
+
+/// A block's last statement, comments left out.
+fn last_statement(block: Node) -> Option<Node> {
+    let mut c = block.walk();
+    block
+        .named_children(&mut c)
+        .filter(|s| s.kind() != "comment")
+        .last()
+}
+
+/// Whether every branch of an `if` jumps, an `else` among them.
+fn if_jumps(s: Node) -> bool {
+    let mut c = s.walk();
+    let alternatives: Vec<Node> = s.children_by_field_name("alternative", &mut c).collect();
+    alternatives.iter().any(|a| a.kind() == "else_clause")
+        && s.child_by_field_name("body").is_some_and(jumps)
+        && alternatives
+            .iter()
+            .all(|a| a.child_by_field_name("body").is_some_and(jumps))
+}
+
+/// Whether a `switch` has a `default` and each of its cases, or the case it
+/// falls through to, returns or throws: a `break` only leaves the switch.
+fn switch_jumps(s: Node) -> bool {
+    let Some(block) = s.child_by_field_name("body") else {
+        return false;
+    };
+    let mut c = block.walk();
+    let clauses: Vec<Node> = block
+        .named_children(&mut c)
+        .filter(|k| matches!(k.kind(), "case_statement" | "default_statement"))
+        .collect();
+    let leaves = |clause: Node| {
+        last_statement_of_clause(clause)
+            .is_some_and(|l| matches!(l.kind(), "return_statement" | "goto_statement") || throws(l))
+    };
+    clauses.iter().any(|k| k.kind() == "default_statement")
+        && clauses.last().is_some_and(|k| leaves(*k))
+        && clauses
+            .iter()
+            .all(|k| leaves(*k) || last_statement_of_clause(*k).is_none())
+}
+
+/// A `case`'s last statement: not its value.
+fn last_statement_of_clause(clause: Node) -> Option<Node> {
+    let value = clause.child_by_field_name("value");
+    last_statement(clause).filter(|l| Some(*l) != value)
 }
 
 /// The first statement after one that always leaves the block.
@@ -541,6 +602,13 @@ fn calls_removed_mysql(call: Node, src: &[u8]) -> bool {
 }
 
 fn compares_with_bool_literal(n: Node, src: &[u8]) -> bool {
+    if n.kind() == "unary_op_expression" {
+        return n
+            .child_by_field_name("operator")
+            .is_some_and(|o| text_of(o, src) == "!")
+            && n.child_by_field_name("argument")
+                .is_some_and(|a| a.kind() == "boolean");
+    }
     let (Some(l), Some(r), Some(op)) = (
         n.child_by_field_name("left"),
         n.child_by_field_name("right"),
@@ -551,43 +619,78 @@ fn compares_with_bool_literal(n: Node, src: &[u8]) -> bool {
     // `=== true` is a different test from `if ($x)`: it's false for `1` and
     // `'a'`. Only a loose comparison with a boolean is the same as no
     // comparison.
-    matches!(text_of(op, src), "==" | "!=" | "<>")
-        && (l.kind() == "boolean" || r.kind() == "boolean")
+    matches!(
+        text_of(op, src).to_ascii_lowercase().as_str(),
+        "==" | "!=" | "<>" | "&&" | "||" | "and" | "or"
+    ) && (l.kind() == "boolean" || r.kind() == "boolean")
 }
 
-fn is_collapsible_if(n: Node, _src: &[u8]) -> bool {
+/// The `if` that is the only statement of another's body (comments aside),
+/// neither with an `else`: SonarQube reports the inner one.
+fn collapsible_inner_if<'t>(n: Node<'t>, _src: &[u8]) -> Option<Node<'t>> {
     let plain = |i: Node| i.child_by_field_name("alternative").is_none();
     if !plain(n) {
-        return false;
+        return None;
     }
-    let Some(body) = n.child_by_field_name("body") else {
+    let body = n.child_by_field_name("body")?;
+    let only = if body.kind() == "compound_statement" {
+        let mut c = body.walk();
+        let statements: Vec<Node> = body
+            .named_children(&mut c)
+            .filter(|s| s.kind() != "comment")
+            .collect();
+        match statements.as_slice() {
+            [only] => *only,
+            _ => return None,
+        }
+    } else {
+        body
+    };
+    (only.kind() == "if_statement" && plain(only)).then_some(only)
+}
+
+fn is_empty_function(n: Node, _src: &[u8]) -> bool {
+    n.child_by_field_name("body")
+        .is_some_and(|b| b.named_child_count() == 0)
+        && !in_abstract_class(n)
+        && !has_promoted_parameters(n)
+        // A comment above it says why, as one in it would.
+        && !n.prev_named_sibling().is_some_and(|c| c.kind() == "comment")
+}
+
+/// Whether a method is an abstract class's: an empty one there is a default
+/// for subclasses to override.
+fn in_abstract_class(method: Node) -> bool {
+    let Some(class) = method
+        .parent()
+        .and_then(|list| list.parent())
+        .filter(|c| c.kind() == "class_declaration")
+    else {
         return false;
     };
-    let mut c = body.walk();
-    let statements: Vec<Node> = body.named_children(&mut c).collect();
-    matches!(
-        statements.as_slice(),
-        [only] if only.kind() == "if_statement"
-            && plain(*only)
-            && only.child_by_field_name("body").is_some_and(|b| b.kind() == "compound_statement")
-    )
+    let mut c = class.walk();
+    class
+        .children(&mut c)
+        .any(|m| m.kind() == "abstract_modifier")
 }
 
-fn is_empty_function(n: Node, src: &[u8]) -> bool {
-    // An empty constructor is how a class declares promoted properties.
-    let name = n
-        .child_by_field_name("name")
-        .map_or("", |x| text_of(x, src));
-    name != "__construct"
-        && n.child_by_field_name("body")
-            .is_some_and(|b| b.named_child_count() == 0)
+/// Whether a constructor declares properties in its parameters: its body
+/// has nothing more to do.
+fn has_promoted_parameters(f: Node) -> bool {
+    f.child_by_field_name("parameters").is_some_and(|ps| {
+        let mut c = ps.walk();
+        ps.named_children(&mut c)
+            .any(|p| p.kind() == "property_promotion_parameter")
+    })
 }
 
+/// A function's name, unless it's `^[a-z][a-zA-Z0-9]*$` or magic (`__get`).
 fn underscored_method<'t>(n: Node<'t>, src: &[u8]) -> Option<Node<'t>> {
     let name = n.child_by_field_name("name")?;
     let t = text_of(name, src);
-    (t.trim_start_matches('_').contains('_') && !t.starts_with("__") && !t.starts_with("test"))
-        .then_some(name)
+    let camel = t.starts_with(|c: char| c.is_ascii_lowercase())
+        && t.chars().all(|c| c.is_ascii_alphanumeric());
+    (!camel && !t.starts_with("__")).then_some(name)
 }
 
 fn prints_for_debugging(call: Node, src: &[u8]) -> bool {
@@ -610,8 +713,12 @@ mod tests {
 
     #[test]
     fn code_after_a_jump_is_unreachable_not_after_a_branch() {
-        let src = "function f($a) {\n    if ($a) {\n        return 1;\n    }\n    return 2;\n}\nfunction g() {\n    throw new Exception('x');\n    echo 'never';\n}\nfunction h() {\n    exit;\n    echo 'never';\n}\n";
-        assert_eq!(flagged("php/unreachable-code", src), [9, 13]);
+        let src = "function f($a) {\n    if ($a) {\n        return 1;\n    }\n    return 2;\n}\nfunction g() {\n    throw new Exception('x');\n    echo 'never';\n}\nfunction h() {\n    exit;\n    echo 'sometimes, to SonarQube';\n}\n";
+        assert_eq!(flagged("php/unreachable-code", src), [9]);
+        // Every way out of the `if`, and of the `switch` with a default,
+        // jumps; a `break` only leaves the switch.
+        let src = "function f($a) {\n    if ($a) {\n        return 1;\n    } else {\n        throw new E();\n    }\n    echo 'never';\n}\nfunction g($a) {\n    switch ($a) {\n        case 1:\n        default:\n            return 2;\n    }\n    echo 'never';\n}\nfunction h($a) {\n    switch ($a) {\n        case 1:\n            break;\n        default:\n            return 2;\n    }\n    echo 'sometimes';\n}\n";
+        assert_eq!(flagged("php/unreachable-code", src), [7, 15]);
     }
 
     #[test]
@@ -645,6 +752,7 @@ mod tests {
         assert_eq!(flagged("php/debug-output", src), [2, 3]);
         assert!(flagged("php/empty-catch", src).is_empty());
         assert_eq!(flagged("php/empty-function", src), [13]);
-        assert_eq!(flagged("php/method-name-underscore", src), [14]);
+        // SonarQube's format, `^[a-z][a-zA-Z0-9]*$`: `test_` names too.
+        assert_eq!(flagged("php/method-name-underscore", src), [14, 15]);
     }
 }

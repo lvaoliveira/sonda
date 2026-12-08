@@ -118,7 +118,7 @@ pub(crate) fn analyze(
     {
         parse_failure(&ctx, root, rule, &mut issues);
     }
-    scan_go_ruby_files(&ctx, lang, root, rules, &mut issues);
+    scan_slang_files(&ctx, lang, root, rules, &mut issues);
     let mut taint_facts = Vec::new();
     let semantic_incomplete = run_semantic(
         &ctx,
@@ -1493,12 +1493,13 @@ fn is_test_assertion(ctx: &Ctx, n: Node, classes: &[&str], functions: &[&str]) -
 const TEST_LIBRARIES: &[&str] = &["org.junit.", "org.assertj.", "org.testng.", "org.hamcrest."];
 
 /// The first part of the file the parser couldn't read, in source order.
-/// Rules about a Go or Ruby file as a whole: what the parser couldn't read,
-/// and its license header (ADR-0036).
-fn scan_go_ruby_files(ctx: &Ctx, lang: Lang, root: Node, rules: &RuleSet, issues: &mut Vec<Issue>) {
+/// Rules about a Go, Ruby or PHP file as a whole: what the parser couldn't
+/// read, and its license header (ADR-0036, ADR-0037).
+fn scan_slang_files(ctx: &Ctx, lang: Lang, root: Node, rules: &RuleSet, issues: &mut Vec<Issue>) {
     let (parse, header) = match lang {
         Lang::Go => (rules::GO_PARSE_FAILURE, rules::GO_LICENSE_HEADER),
         Lang::Ruby => (rules::RUBY_PARSE_FAILURE, rules::RUBY_LICENSE_HEADER),
+        Lang::Php => (rules::PHP_PARSE_FAILURE, rules::PHP_LICENSE_HEADER),
         _ => return,
     };
     if root.has_error()
@@ -1676,7 +1677,7 @@ fn license_header(
 ) {
     let first = children
         .iter()
-        .find(|n| n.kind() != "hash_bang_line" && n.kind() != "hashbang_comment");
+        .find(|n| !matches!(n.kind(), "hash_bang_line" | "hashbang_comment" | "php_tag"));
     let has_header = first.is_some_and(|n| {
         n.kind() == "comment" && {
             let t = ctx.text(*n).to_lowercase();
@@ -2486,13 +2487,13 @@ fn macro_argument_issues(
 }
 
 /// What the rules of a file share while they run: JavaScript's and
-/// TypeScript's declarations by name, and for Go and Ruby what the rules
-/// their SonarQube analyzers share find over the whole file, computed once
-/// for all of them (ADR-0036).
+/// TypeScript's declarations by name, and for Go, Ruby and PHP what the
+/// rules their SonarQube analyzers share find over the whole file, computed
+/// once for all of them (ADR-0036).
 fn file_index(lang: Lang, root: Node, bytes: &[u8]) -> Option<crate::rules::js_index::Scope> {
     if crate::lang::JS_TS.contains(&lang) {
         Some(crate::rules::js_index::scope(root, bytes))
-    } else if matches!(lang, Lang::Go | Lang::Ruby) {
+    } else if matches!(lang, Lang::Go | Lang::Ruby | Lang::Php) {
         Some(crate::rules::js_index::memo_scope(root, bytes))
     } else {
         None

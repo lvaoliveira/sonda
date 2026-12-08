@@ -29,6 +29,9 @@ rayon = "1.12.0"
 # Clippy checks patterns with. Already in the tree through tree-sitter's regex
 # and ignore's globset, with the same Unicode tables.
 regex-syntax = "0.8.11"
+# PHP's S1192 (ADR-0037): the literals SonarQube allows to repeat, HTML
+# fragments among them, are a pattern. Already in the tree, as above.
+regex = "1.13.1"
 rustix = { version = "1.1.6", features = ["fs", "process"] }
 seccompiler = { version = "0.5.0", features = ["json"] }
 prometheus-client = "0.26.0"
