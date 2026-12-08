@@ -1,7 +1,7 @@
 # Compatibility with SonarQube rules
 
 Which SonarQube rule keys have an equivalent in sonda ([ADR-0007](../adr/0007-sonarqube-rule-parity.md)).
-Refreshed by `scripts/sonar_parity.py` on 2026-11-30, against SonarQube 26.7.0.124771.
+Refreshed by `scripts/sonar_parity.py` on 2026-12-08, against SonarQube 26.7.0.124771.
 
 - **done**: a sonda rule covers it (`exact` in sonda's catalog);
   **partial**: a sonda rule is related but differs, for example syntactic where
@@ -23,6 +23,9 @@ Refreshed by `scripts/sonar_parity.py` on 2026-11-30, against SonarQube 26.7.0.1
 | C++ | not available on this SonarQube edition | | | | | |
 | C# | 446 | 429 | 15 | 2 | 0 | 0 |
 | Rust | 85 | 40 | 45 | 0 | 0 | 0 |
+| Go | 36 | 32 | 4 | 0 | 0 | 0 |
+| PHP | 232 | 13 | 0 | 218 | 0 | 1 |
+| Ruby | 42 | 38 | 4 | 0 | 0 | 0 |
 
 ## Known gaps
 
@@ -40,7 +43,7 @@ CWE ids and OWASP Top 10 2021 categories in sonda's catalog, compared with
 SonarQube's for the keys each rule covers exactly. Rules without an exact key
 aren't compared.
 
-18 rules differ:
+19 rules differ:
 
 | Rule | sonda | SonarQube |
 |---|---|---|
@@ -62,5 +65,6 @@ aren't compared.
 | `cs/cleartext-url` | CWE-319, A02 | CWE-200, CWE-319, A02 |
 | `cs/request-size-unlimited` | CWE-400, CWE-770 | CWE-400, CWE-770, A05 |
 | `cs/hardcoded-ip` | none | CWE-547, A01 |
+| `ruby/hardcoded-ip` | none | CWE-547, A01 |
 
 Per-language details: the `.csv` files in this directory.

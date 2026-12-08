@@ -71,6 +71,21 @@ pub(crate) fn scope(root: Node, src: &[u8]) -> Scope {
     Scope(())
 }
 
+/// Opens a [`memo`] for `root`'s tree until the returned guard drops, with
+/// no declarations indexed: for languages whose rules only need the memo
+/// (Go's and Ruby's shared ones, ADR-0036).
+pub(crate) fn memo_scope(root: Node, src: &[u8]) -> Scope {
+    INDEX.with(|i| {
+        i.borrow_mut().push(Index {
+            root: root.id(),
+            src: (src.as_ptr() as usize, src.len()),
+            by_name: ByName::new(),
+            memo: HashMap::new(),
+        });
+    });
+    Scope(())
+}
+
 /// Ends an index's [`scope`].
 pub(crate) struct Scope(());
 

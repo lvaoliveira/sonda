@@ -118,6 +118,7 @@ pub(crate) fn analyze(
     {
         parse_failure(&ctx, root, rule, &mut issues);
     }
+    scan_go_ruby_files(&ctx, lang, root, rules, &mut issues);
     let mut taint_facts = Vec::new();
     let semantic_incomplete = run_semantic(
         &ctx,
@@ -1492,6 +1493,26 @@ fn is_test_assertion(ctx: &Ctx, n: Node, classes: &[&str], functions: &[&str]) -
 const TEST_LIBRARIES: &[&str] = &["org.junit.", "org.assertj.", "org.testng.", "org.hamcrest."];
 
 /// The first part of the file the parser couldn't read, in source order.
+/// Rules about a Go or Ruby file as a whole: what the parser couldn't read,
+/// and its license header (ADR-0036).
+fn scan_go_ruby_files(ctx: &Ctx, lang: Lang, root: Node, rules: &RuleSet, issues: &mut Vec<Issue>) {
+    let (parse, header) = match lang {
+        Lang::Go => (rules::GO_PARSE_FAILURE, rules::GO_LICENSE_HEADER),
+        Lang::Ruby => (rules::RUBY_PARSE_FAILURE, rules::RUBY_LICENSE_HEADER),
+        _ => return,
+    };
+    if root.has_error()
+        && let Some(rule) = rules.get(parse)
+    {
+        parse_failure(ctx, root, rule, issues);
+    }
+    if let Some(rule) = rules.get(header) {
+        let mut c = root.walk();
+        let children: Vec<Node> = root.named_children(&mut c).collect();
+        license_header(ctx, root, &children, rule, issues);
+    }
+}
+
 fn parse_failure(ctx: &Ctx, root: Node, rule: &ActiveRule, issues: &mut Vec<Issue>) {
     let mut stack = vec![root];
     while let Some(n) = stack.pop() {
@@ -2386,9 +2407,7 @@ fn run_queries_in(
     let tooling = is_tooling_file(ctx.path, lang);
     let path = ctx.path;
     // Declarations by name, for the filters that look one up.
-    let _declarations = crate::lang::JS_TS
-        .contains(&lang)
-        .then(|| crate::rules::js_index::scope(root, bytes));
+    let _declarations = file_index(lang, root, bytes);
     let options = QueryCursorOptions::new().progress_callback(&mut check_deadline);
     let mut matches = cursor.matches_with_options(&cq.query, root, bytes, options);
     while let Some(m) = matches.next() {
@@ -2464,6 +2483,20 @@ fn macro_argument_issues(
         Some(&shadow),
     )
     .unwrap_or_default()
+}
+
+/// What the rules of a file share while they run: JavaScript's and
+/// TypeScript's declarations by name, and for Go and Ruby what the rules
+/// their SonarQube analyzers share find over the whole file, computed once
+/// for all of them (ADR-0036).
+fn file_index(lang: Lang, root: Node, bytes: &[u8]) -> Option<crate::rules::js_index::Scope> {
+    if crate::lang::JS_TS.contains(&lang) {
+        Some(crate::rules::js_index::scope(root, bytes))
+    } else if matches!(lang, Lang::Go | Lang::Ruby) {
+        Some(crate::rules::js_index::memo_scope(root, bytes))
+    } else {
+        None
+    }
 }
 
 /// Whether `path` (relative, `/`-separated) looks like a test file, by

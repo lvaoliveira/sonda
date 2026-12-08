@@ -187,7 +187,7 @@ pub(super) static RULES: &[Rule] = &[
         category: Vulnerability,
         severity: Blocker,
         effort_minutes: 30,
-        sonar: &[],
+        sonar: &[related("S2068")],
         check: Check::Query {
             langs: RUBY,
             query: "[(assignment) (operator_assignment) (pair)] @match",
