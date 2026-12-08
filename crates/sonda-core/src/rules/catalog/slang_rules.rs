@@ -150,16 +150,17 @@ fn resolve<'t>(root: Node<'t>, spans: &[Span]) -> Vec<Node<'t>> {
 }
 
 fn compute_facts(root: Node, src: &[u8]) -> Facts {
-    let ruby = root.kind() == "program";
+    let flavor = flavor(root);
     let mut walk = Walk {
         src,
-        ruby,
-        max_depth: if ruby { 3 } else { 4 },
+        flavor,
+        max_depth: if flavor == Flavor::Ruby { 3 } else { 4 },
         facts: Facts::default(),
         strings: HashMap::new(),
         string_order: Vec::new(),
         hashes: HashMap::new(),
         functions: Vec::new(),
+        test_classes: Vec::new(),
     };
     visit_named(root, Context::default(), |n, parent, ctx| {
         walk.visit(n, parent, ctx)
@@ -170,23 +171,27 @@ fn compute_facts(root: Node, src: &[u8]) -> Facts {
 /// One walk of a file, with what its rules keep between nodes.
 struct Walk<'t, 'a> {
     src: &'a [u8],
-    ruby: bool,
+    flavor: Flavor,
     max_depth: usize,
     facts: Facts,
     strings: HashMap<&'a str, (Node<'t>, usize)>,
     string_order: Vec<&'a str>,
     hashes: HashMap<usize, u64>,
-    functions: Vec<Vec<&'a str>>,
+    /// Each function's scope (PHP compares a class's methods among
+    /// themselves) and code.
+    functions: Vec<(usize, Vec<&'a str>)>,
+    /// PHPUnit test classes' end, for those the walk is in (S1192).
+    test_classes: Vec<usize>,
 }
 
 impl<'t, 'a> Walk<'t, 'a> {
     /// Each rule's look at one node, and what its children get.
     fn visit(&mut self, n: Node<'t>, parent: Option<Node<'t>>, ctx: Context<'t>) -> Context<'t> {
         let src = self.src;
-        if is_empty_block(n, parent, self.ruby) {
+        if is_empty_block(n, parent, self.flavor) {
             self.facts.empty_blocks.push(span(n));
         }
-        if let Some(last) = else_if_without_else(n, parent, src) {
+        if let Some(last) = else_if_without_else(n, parent, self.flavor, src) {
             self.facts.else_ifs.push(span(last));
         }
         self.strings(n, parent, ctx);
@@ -238,25 +243,50 @@ impl<'t, 'a> Walk<'t, 'a> {
     /// S1192: counts the node, if it's a string.
     fn strings(&mut self, n: Node<'t>, parent: Option<Node<'t>>, ctx: Context<'t>) {
         let src = self.src;
+        if self.flavor == Flavor::Php {
+            self.test_classes.retain(|end| *end > n.start_byte());
+            if is_phpunit_test_class(n, src) {
+                self.test_classes.push(n.end_byte());
+            }
+        }
+        let in_test = !self.test_classes.is_empty();
         if let Some(value) = plain_string(n, src).filter(|v| {
             !parent.is_some_and(|p| p.kind() == "import_spec")
                 && !is_go_format(parent, ctx.grandparent, v, src)
+                && !(self.flavor == Flavor::Php
+                    && (in_test || is_php_string_left_out(n, parent, src)))
         }) {
-            count_string(n, value, &mut self.strings, &mut self.string_order);
+            count_string(
+                n,
+                value,
+                self.flavor,
+                &mut self.strings,
+                &mut self.string_order,
+            );
         }
     }
 
     /// S3923 and S1871.
     fn branches(&mut self, n: Node<'t>, parent: Option<Node<'t>>) {
-        let Some((branches, complete)) = conditional(n, parent, self.src, &mut self.hashes) else {
+        let Some((branches, complete)) =
+            conditional(n, parent, self.flavor, self.src, &mut self.hashes)
+        else {
             return;
         };
         if all_same(&branches, complete) {
             self.facts.identical_branches.push(span(n));
             return;
         }
-        for (i, (code, statements, at)) in branches.iter().enumerate() {
-            if *statements > 1 && branches[..i].iter().any(|(earlier, _, _)| earlier == code) {
+        // SLang leaves a branch of one statement alone, PHP one of one line
+        // of code; but when every branch is the same, and none always runs,
+        // PHP reports them all.
+        let php_all_same = self.flavor == Flavor::Php
+            && branches.iter().all(|(code, _, _)| *code == branches[0].0)
+            && !branches[0].0.is_empty();
+        for (i, (code, size, at)) in branches.iter().enumerate() {
+            if (*size > 1 || php_all_same)
+                && branches[..i].iter().any(|(earlier, _, _)| earlier == code)
+            {
                 self.facts.duplicated_branches.push(span(*at));
             }
         }
@@ -264,9 +294,14 @@ impl<'t, 'a> Walk<'t, 'a> {
 
     /// S4144.
     fn functions(&mut self, n: Node<'t>, parent: Option<Node<'t>>) {
-        let Some(key) = function_key(n, parent, self.src) else {
+        let Some(code) = function_key(n, parent, self.flavor, self.src) else {
             return;
         };
+        let scope = match (self.flavor, parent) {
+            (Flavor::Php, Some(p)) => p.start_byte(),
+            _ => 0,
+        };
+        let key = (scope, code);
         if self.functions.contains(&key) {
             self.facts.identical_functions.push(span(n));
         } else {
@@ -276,7 +311,7 @@ impl<'t, 'a> Walk<'t, 'a> {
 
     /// S117 (Go): whether the node's children are in a function.
     fn locals(&mut self, n: Node<'t>, ctx: Context<'t>) -> bool {
-        if self.ruby {
+        if self.flavor != Flavor::Go {
             return false;
         }
         let in_function = ctx.in_function
@@ -310,12 +345,36 @@ impl<'t, 'a> Walk<'t, 'a> {
     }
 }
 
-/// Whether an `if` continues its parent's chain: Go's `else if`.
+/// Whether an `if` continues its parent's chain: Go's `else if`, and
+/// PHP's, an `else` whose body is an `if`.
 fn is_else_if(n: Node, parent: Option<Node>) -> bool {
     n.kind() == "if_statement"
         && parent.is_some_and(|p| {
             p.kind() == "if_statement" && p.child_by_field_name("alternative") == Some(n)
+                || p.kind() == "else_clause"
         })
+}
+
+/// Which analyzer's behavior a rule follows: SonarQube's Go and Ruby ones
+/// share a library (SLang); its PHP one is its own, alike on most of these.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Flavor {
+    Go,
+    Ruby,
+    Php,
+}
+
+/// The flavor of a node's grammar: told by kinds only that grammar has, as
+/// Ruby's and PHP's roots are both `program`.
+pub(super) fn flavor(n: Node) -> Flavor {
+    let language = n.language();
+    if language.id_for_node_kind("php_tag", true) != 0 {
+        Flavor::Php
+    } else if language.id_for_node_kind("source_file", true) != 0 {
+        Flavor::Go
+    } else {
+        Flavor::Ruby
+    }
 }
 
 /// The named children of a node, comments left out.
@@ -362,7 +421,11 @@ pub(super) fn operator<'a>(n: Node, src: &'a [u8]) -> &'a str {
 pub(super) fn is_function(n: Node) -> bool {
     matches!(
         n.kind(),
-        "function_declaration" | "method_declaration" | "method" | "singleton_method"
+        "function_declaration"
+            | "method_declaration"
+            | "method"
+            | "singleton_method"
+            | "function_definition"
     )
 }
 
@@ -376,9 +439,17 @@ pub(super) fn empty_blocks<'t>(root: Node<'t>, src: &[u8]) -> Vec<Node<'t>> {
     resolve(root, &facts(root, src).empty_blocks)
 }
 
-fn is_empty_block(n: Node, parent: Option<Node>, ruby: bool) -> bool {
+fn is_empty_block(n: Node, parent: Option<Node>, flavor: Flavor) -> bool {
+    let ruby = flavor == Flavor::Ruby;
     match n.kind() {
-        "block" if !ruby => {
+        // PHP: a loop's too, `while ($x) {}`, and a closure's.
+        "compound_statement" if flavor == Flavor::Php => {
+            n.named_child_count() == 0
+                && !parent.is_some_and(|p| {
+                    matches!(p.kind(), "function_definition" | "method_declaration")
+                })
+        }
+        "block" if flavor == Flavor::Go => {
             let skipped = parent.is_some_and(|p| {
                 matches!(
                     p.kind(),
@@ -470,34 +541,94 @@ pub(super) fn else_ifs_without_else<'t>(root: Node<'t>, src: &[u8]) -> Vec<Node<
 fn else_if_without_else<'t>(
     head: Node<'t>,
     parent: Option<Node<'t>>,
+    flavor: Flavor,
     src: &[u8],
 ) -> Option<Node<'t>> {
     if !matches!(head.kind(), "if_statement" | "if" | "unless") || is_else_if(head, parent) {
         return None;
     }
-    let mut last = head;
-    while let Some(next) = last
-        .child_by_field_name("alternative")
-        .filter(|a| matches!(a.kind(), "if_statement" | "elsif"))
-    {
-        last = next;
-    }
-    if last == head || last.child_by_field_name("alternative").is_some() {
-        return None;
-    }
+    let last = if flavor == Flavor::Php {
+        php_last_else_if(head)?
+    } else {
+        let mut last = head;
+        while let Some(next) = last
+            .child_by_field_name("alternative")
+            .filter(|a| matches!(a.kind(), "if_statement" | "elsif"))
+        {
+            last = next;
+        }
+        if last == head || last.child_by_field_name("alternative").is_some() {
+            return None;
+        }
+        last
+    };
     let all_jump = branches(head).is_some_and(|(branches, _)| {
-        branches
-            .iter()
-            .all(|(body, _)| body.last().is_some_and(|s| is_jump(*s, src)))
+        branches.iter().all(|(body, _)| {
+            if flavor == Flavor::Php {
+                body.iter().any(|s| php_exits(*s))
+            } else {
+                body.last().is_some_and(|s| is_jump(*s, src))
+            }
+        })
     });
     (!all_jump).then_some(last)
+}
+
+/// Whether a PHP statement holds a `return`, `break`, `continue` or
+/// `throw`, as SonarQube looks for them: anywhere in it, loops and
+/// switches included, but not in an `if` unless all its branches, an `else`
+/// among them, hold one.
+fn php_exits(s: Node) -> bool {
+    match s.kind() {
+        "return_statement" | "break_statement" | "continue_statement" | "throw_expression" => true,
+        "if_statement" => php_if_branches(s).is_some_and(|(branches, complete)| {
+            complete
+                && branches
+                    .iter()
+                    .all(|(body, _)| body.iter().any(|b| php_exits(*b)))
+        }),
+        "function_definition" | "anonymous_function" | "arrow_function" | "class_declaration" => {
+            false
+        }
+        _ => statements(s).into_iter().any(php_exits),
+    }
+}
+
+/// A PHP chain's last `elseif` (or `else if`), if it ends without `else`.
+fn php_last_else_if(head: Node) -> Option<Node> {
+    let mut last = None;
+    let mut current = head;
+    loop {
+        let mut c = current.walk();
+        let alternatives: Vec<Node> = current
+            .children_by_field_name("alternative", &mut c)
+            .collect();
+        let mut next = None;
+        for a in alternatives {
+            match a.kind() {
+                "else_if_clause" => last = Some(a),
+                "else_clause" => match a.child_by_field_name("body") {
+                    Some(body) if body.kind() == "if_statement" => next = Some(body),
+                    _ => return None,
+                },
+                _ => {}
+            }
+        }
+        match next {
+            Some(inner) => {
+                last = Some(inner);
+                current = inner;
+            }
+            None => return last,
+        }
+    }
 }
 
 /// A statement after which nothing else in its block runs.
 fn is_jump(s: Node, src: &[u8]) -> bool {
     match s.kind() {
         "return_statement" | "break_statement" | "continue_statement" | "goto_statement"
-        | "return" | "break" | "next" | "redo" | "retry" => true,
+        | "throw_expression" | "return" | "break" | "next" | "redo" | "retry" => true,
         "expression_statement" => s.named_child(0).is_some_and(|c| is_jump(c, src)),
         "call_expression" => s
             .child_by_field_name("function")
@@ -516,6 +647,7 @@ pub(super) fn switch_without_default(n: Node, _src: &[u8]) -> bool {
     match n.kind() {
         "expression_switch_statement" | "type_switch_statement" => !has_child(n, &["default_case"]),
         "case" => !has_child(n, &["else"]),
+        "switch_statement" => !cases(n).iter().any(|k| k.kind() == "default_statement"),
         _ => false,
     }
 }
@@ -527,13 +659,18 @@ pub(super) fn constant_if(n: Node, _src: &[u8]) -> bool {
     }
     n.child_by_field_name("condition")
         .map(unparen)
-        .is_some_and(|c| matches!(c.kind(), "true" | "false"))
+        .is_some_and(|c| matches!(c.kind(), "true" | "false" | "boolean"))
 }
 
 // ---------------------------------------------------------------- switches
 
 /// The case clauses of a switch, its default included.
 pub(super) fn cases(n: Node) -> Vec<Node> {
+    // PHP's are in the switch's block.
+    let n = n
+        .child_by_field_name("body")
+        .filter(|b| b.kind() == "switch_block")
+        .unwrap_or(n);
     let mut c = n.walk();
     n.named_children(&mut c)
         .filter(|k| {
@@ -545,6 +682,8 @@ pub(super) fn cases(n: Node) -> Vec<Node> {
                     | "default_case"
                     | "when"
                     | "else"
+                    | "case_statement"
+                    | "default_statement"
             )
         })
         .collect()
@@ -553,7 +692,7 @@ pub(super) fn cases(n: Node) -> Vec<Node> {
 pub(super) fn is_switch(n: Node) -> bool {
     matches!(
         n.kind(),
-        "expression_switch_statement" | "type_switch_statement" | "case"
+        "expression_switch_statement" | "type_switch_statement" | "case" | "switch_statement"
     )
 }
 
@@ -561,7 +700,7 @@ pub(super) fn is_switch(n: Node) -> bool {
 pub(super) fn too_many_cases(n: Node, _src: &[u8]) -> bool {
     cases(n)
         .iter()
-        .filter(|k| !matches!(k.kind(), "default_case" | "else"))
+        .filter(|k| !matches!(k.kind(), "default_case" | "else" | "default_statement"))
         .count()
         > 30
 }
@@ -572,8 +711,12 @@ pub(super) fn nested_switches<'t>(root: Node<'t>, src: &[u8]) -> Vec<Node<'t>> {
 }
 
 /// S1151: a case clause spanning more lines than `max`, its label's
-/// included: 6 in Go, 15 in Ruby, SonarQube's defaults.
+/// included: 6 in Go, 15 in Ruby, SonarQube's defaults. PHP's counts lines
+/// of code, at most 10.
 pub(super) fn long_case(n: Node, _src: &[u8]) -> bool {
+    if matches!(n.kind(), "case_statement" | "default_statement") {
+        return lines_of_code(&[n]) > 10;
+    }
     let max = if matches!(n.kind(), "when" | "else") {
         15
     } else {
@@ -583,6 +726,18 @@ pub(super) fn long_case(n: Node, _src: &[u8]) -> bool {
         return false;
     };
     last.end_position().row - n.start_position().row + 1 > max
+}
+
+/// The lines of code of some nodes: those where a token other than a
+/// comment starts.
+pub(super) fn lines_of_code(nodes: &[Node]) -> usize {
+    let rows: HashSet<usize> = nodes
+        .iter()
+        .flat_map(|n| walk(*n))
+        .filter(|t| t.child_count() == 0 && t.kind() != "comment")
+        .map(|t| t.start_position().row)
+        .collect();
+    rows.len()
 }
 
 /// Whether a child of a case clause is its label: the values a Go case or a
@@ -630,6 +785,9 @@ fn nests(n: Node, parent: Option<Node>) -> bool {
     match n.kind() {
         "if_statement" => !is_else_if(n, parent),
         "for_statement" | "expression_switch_statement" | "type_switch_statement" => true,
+        // PHP: `try` nests too.
+        "foreach_statement" | "while_statement" | "do_statement" | "switch_statement"
+        | "try_statement" => true,
         "if" | "unless" | "while" | "until" | "for" | "case" | "begin" | "if_modifier"
         | "unless_modifier" | "while_modifier" | "until_modifier" => true,
         _ => false,
@@ -657,6 +815,7 @@ fn is_expression_part(n: Node) -> bool {
             | "binary"
             | "unary_expression"
             | "unary"
+            | "unary_op_expression"
             | "parenthesized_expression"
             | "parenthesized_statements"
     )
@@ -714,12 +873,16 @@ pub(super) fn inverted_comparison(n: Node, src: &[u8]) -> bool {
     if !matches!(operator(n, src), "!" | "not") {
         return false;
     }
+    operand(n).map(unparen).is_some_and(|o| {
+        matches!(o.kind(), "binary_expression" | "binary")
+            && matches!(operator(o, src), "==" | "!=" | "<" | ">" | "<=" | ">=")
+    })
+}
+
+/// A unary expression's operand: PHP calls it `argument`.
+fn operand(n: Node) -> Option<Node> {
     n.child_by_field_name("operand")
-        .map(unparen)
-        .is_some_and(|o| {
-            matches!(o.kind(), "binary_expression" | "binary")
-                && matches!(operator(o, src), "==" | "!=" | "<" | ">" | "<=" | ">=")
-        })
+        .or_else(|| n.child_by_field_name("argument"))
 }
 
 /// S2757: `x =+ 1`, `x =- 1`, `x =! y`: an `=` with a sign written against
@@ -731,11 +894,14 @@ pub(super) fn misleading_operator<'t>(n: Node<'t>, src: &[u8]) -> Option<Node<'t
     } else {
         right
     };
-    if !matches!(value.kind(), "unary_expression" | "unary") {
+    if !matches!(
+        value.kind(),
+        "unary_expression" | "unary" | "unary_op_expression"
+    ) {
         return None;
     }
     let op = value.child_by_field_name("operator")?;
-    let operand = value.child_by_field_name("operand")?;
+    let operand = operand(value)?;
     // Ruby reads `=+ 1` as the number `+1`: only a sign on something else
     // is an operator there.
     if n.kind() == "assignment" && matches!(operand.kind(), "integer" | "float") {
@@ -757,7 +923,10 @@ pub(super) fn misleading_operator<'t>(n: Node<'t>, src: &[u8]) -> Option<Node<'t
 /// interpolation: Go's interpreted strings (not raw ones), Ruby's strings
 /// and, for S1192, regular expressions.
 pub(super) fn plain_string<'a>(n: Node, src: &'a [u8]) -> Option<&'a str> {
-    if !matches!(n.kind(), "interpreted_string_literal" | "string" | "regex") {
+    if !matches!(
+        n.kind(),
+        "interpreted_string_literal" | "string" | "regex" | "encapsed_string"
+    ) {
         return None;
     }
     let parts = statements(n);
@@ -789,6 +958,7 @@ pub(super) fn duplicated_strings<'t>(root: Node<'t>, src: &[u8]) -> Vec<Node<'t>
 fn count_string<'t, 'a>(
     n: Node<'t>,
     value: &'a str,
+    flavor: Flavor,
     seen: &mut HashMap<&'a str, (Node<'t>, usize)>,
     order: &mut Vec<&'a str>,
 ) {
@@ -798,11 +968,15 @@ fn count_string<'t, 'a>(
     } else {
         value.chars().count()
     };
-    if length <= 5
-        || value
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_')
-    {
+    let allowed = if flavor == Flavor::Php {
+        length < 5 || PHP_ALLOWED_LITERAL.is_match(value)
+    } else {
+        length < 6
+            || value
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    };
+    if allowed {
         return;
     }
     let entry = seen.entry(value).or_insert_with(|| {
@@ -810,6 +984,104 @@ fn count_string<'t, 'a>(
         (n, 0)
     });
     entry.1 += 1;
+}
+
+/// The PHP literals SonarQube lets repeat, whole: a word with `.:,|-` in
+/// it, or HTML (a tag, or text with tags, or the start or end of one).
+/// SonarPHP's pattern, with its possessive quantifiers made greedy, which
+/// matches the same whole strings here.
+static PHP_ALLOWED_LITERAL: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    let opt = |s: &str| format!("(?:{s})?");
+    let zero = |s: &str| format!("(?:{s})*");
+    let first = |alts: &[&str]| format!("(?:(?:{}))", alts.join(")|(?:"));
+    let id = r"[a-zA-Z][a-zA-Z0-9\-_:.]*";
+    let (dq, sq, nq) = (
+        r#""(?:\\.|[^"])*""#,
+        r"'(?:\\.|[^'])*'",
+        r"[a-zA-Z0-9\-_:./]+",
+    );
+    let (dq_start, sq_start) = (r#""(?:\\.|[^"])*"#, r"'(?:\\.|[^'])*");
+    let (space, text) = (r"\s*", r"[^<>]*");
+    let attribute = format!(
+        "{id}{space}{}",
+        opt(&format!("={space}{}", first(&[dq, sq, nq])))
+    );
+    let attribute_start = format!(
+        "{space}{}",
+        opt(&format!(
+            "={space}{}",
+            opt(&first(&[dq_start, sq_start, nq]))
+        ))
+    );
+    let attributes = zero(&format!("{attribute}{space}"));
+    let tag = format!("</?{space}{id}{space}{attributes}/?>");
+    let tag_start = format!(
+        "{space}</?{space}{}",
+        opt(&format!("{id}{space}{attributes}{}", opt(&attribute_start)))
+    );
+    let tag_end = format!(r#"["']?{space}{attributes}/?>"#);
+    let content = format!("{}(?:{text}{tag})+{text}{}", opt(&tag_end), opt(&tag_start));
+    let pattern = first(&[
+        &content,
+        &format!("{text}{tag_start}"),
+        &format!("{tag_end}{text}"),
+        &format!("{tag_end}{text}{tag_start}"),
+        r"[a-zA-Z_][.:,|\-a-zA-Z0-9_]+",
+    ]);
+    #[allow(clippy::expect_used)]
+    regex::Regex::new(&format!("^{pattern}$")).expect("a valid pattern")
+});
+
+/// Translation functions, whose arguments repeat by design (WordPress's,
+/// gettext's).
+const PHP_TRANSLATION_FUNCTIONS: &[&str] = &[
+    "__",
+    "_e",
+    "t",
+    "esc_html__",
+    "esc_html_e",
+    "esc_attr__",
+    "esc_attr_e",
+    "_n",
+    "_x",
+    "_nx",
+    "_ex",
+];
+
+/// Whether SonarQube leaves a PHP string out of S1192: an array's key or
+/// index, or a translation function's argument. (Nor does it count those in
+/// a PHPUnit test class.)
+fn is_php_string_left_out(n: Node, parent: Option<Node>, src: &[u8]) -> bool {
+    let Some(p) = parent else {
+        return false;
+    };
+    let key = match p.kind() {
+        "array_element_initializer" => p.named_child_count() == 2 && p.named_child(0) == Some(n),
+        "subscript_expression" => p.named_child(0) != Some(n),
+        _ => false,
+    };
+    let translated = p.kind() == "argument"
+        && p.parent()
+            .and_then(|a| a.parent())
+            .filter(|c| c.kind() == "function_call_expression")
+            .and_then(|c| c.child_by_field_name("function"))
+            .is_some_and(|f| {
+                let name = text_of(f, src)
+                    .trim_start_matches('\\')
+                    .to_ascii_lowercase();
+                PHP_TRANSLATION_FUNCTIONS.contains(&name.as_str())
+            });
+    key || translated
+}
+
+/// Whether a node is a class extending PHPUnit's `TestCase`.
+fn is_phpunit_test_class(n: Node, src: &[u8]) -> bool {
+    n.kind() == "class_declaration"
+        && statements(n)
+            .iter()
+            .filter(|c| c.kind() == "base_clause")
+            .flat_map(|b| statements(*b))
+            .any(|base| text_of(base, src).ends_with("TestCase"))
 }
 
 /// Whether a Go string is the format of a `printf`-style call (`Printf`,
@@ -841,15 +1113,19 @@ pub(super) fn octal_literal(n: Node, src: &[u8]) -> bool {
 
 // ---------------------------------------------------------------- branches
 
-/// The branches of a conditional, and whether one runs whatever happens
-/// (it has an `else` or a default): Go's `if` chains and switches, Ruby's
-/// `if`/`unless` chains, `case` and the ternary. Each branch is its
-/// statements and the node to report it at.
 /// A conditional's branches: each one's statements and the node to report.
 type Branches<'t> = Vec<(Vec<Node<'t>>, Node<'t>)>;
 
+/// The branches of a conditional, and whether one runs whatever happens
+/// (it has an `else` or a default): `if` chains and switches, Ruby's
+/// `if`/`unless` chains and `case`, the ternary. Each branch is its
+/// statements and the node to report it at. A PHP switch's cases lose their
+/// `break`, and one that falls through means no branch surely runs.
 pub(super) fn branches(n: Node) -> Option<(Branches, bool)> {
     match n.kind() {
+        // PHP's `if` has a `body`, where Go's has a `consequence`.
+        "if_statement" if n.child_by_field_name("body").is_some() => php_if_branches(n),
+        "switch_statement" => Some(php_switch_branches(n)),
         "if_statement" => {
             let mut out = Vec::new();
             let mut cur = n;
@@ -903,12 +1179,58 @@ pub(super) fn branches(n: Node) -> Option<(Branches, bool)> {
                 .collect();
             Some((out, complete))
         }
-        "conditional" => {
-            let c = n.child_by_field_name("consequence")?;
+        "conditional" | "conditional_expression" => {
+            // PHP's true branch is its `body`; `?:` has none.
+            let c = n
+                .child_by_field_name("consequence")
+                .or_else(|| n.child_by_field_name("body"))?;
             let a = n.child_by_field_name("alternative")?;
             Some((vec![(vec![c], c), (vec![a], a)], true))
         }
         _ => None,
+    }
+}
+
+/// A PHP `if` chain's branches: its body, each `elseif`'s and `else if`'s,
+/// and its `else`'s, each reported at its block.
+fn php_if_branches(n: Node) -> Option<(Branches, bool)> {
+    fn branch(body: Node) -> (Vec<Node>, Node) {
+        let statements = if body.kind() == "compound_statement" {
+            statements(body)
+        } else {
+            vec![body]
+        };
+        (statements, body)
+    }
+    let mut out = vec![branch(n.child_by_field_name("body")?)];
+    let mut current = n;
+    loop {
+        let mut c = current.walk();
+        let alternatives: Vec<Node> = current
+            .children_by_field_name("alternative", &mut c)
+            .collect();
+        let mut next = None;
+        for a in alternatives {
+            let Some(body) = a.child_by_field_name("body") else {
+                continue;
+            };
+            match a.kind() {
+                "else_if_clause" => out.push(branch(body)),
+                "else_clause" if body.kind() == "if_statement" => next = Some(body),
+                "else_clause" => {
+                    out.push(branch(body));
+                    return Some((out, true));
+                }
+                _ => {}
+            }
+        }
+        match next {
+            Some(inner) => {
+                out.push(branch(inner.child_by_field_name("body")?));
+                current = inner;
+            }
+            None => return Some((out, false)),
+        }
     }
 }
 
@@ -972,12 +1294,48 @@ fn code_hash(node: Node, src: &[u8], memo: &mut HashMap<usize, u64>) -> u64 {
 /// code (as its statements' hashes), its number of statements and its node
 /// to report, and whether the conditional is complete.
 #[allow(clippy::type_complexity)]
+/// A PHP switch's branches: its cases, without the `break` that ends one,
+/// and whether one surely runs (a `default`, and no case falling through).
+fn php_switch_branches(n: Node) -> (Branches, bool) {
+    let clauses = cases(n);
+    let has_default = clauses.iter().any(|k| k.kind() == "default_statement");
+    // An empty case falls through to the next: it isn't a branch.
+    let mut out: Branches = clauses
+        .into_iter()
+        .filter_map(|k| {
+            let body = case_body(k);
+            let at = *body.first()?;
+            Some((body, at))
+        })
+        .collect();
+    // A case that doesn't end with `break` falls through (or leaves):
+    // then no branch is sure to be the only one that runs.
+    let ends_with_break =
+        |body: &[Node]| body.last().is_some_and(|s| s.kind() == "break_statement");
+    let falls_through = out
+        .split_last()
+        .is_some_and(|(_, rest)| rest.iter().any(|(body, _)| !ends_with_break(body)));
+    // A case's `break` is how it ends, not what it does.
+    for (body, _) in &mut out {
+        if ends_with_break(body) && body.len() > 1 {
+            body.pop();
+        }
+    }
+    (out, has_default && !falls_through)
+}
+
+/// Branches as code to compare (a hash per statement), each with its size
+/// (statements, PHP's lines of code) and the node to report.
+type Compared<'t> = Vec<(Vec<u64>, usize, Node<'t>)>;
+
+/// A conditional's branches as code to compare.
 fn conditional<'t>(
     n: Node<'t>,
     parent: Option<Node<'t>>,
+    flavor: Flavor,
     src: &[u8],
     memo: &mut HashMap<usize, u64>,
-) -> Option<(Vec<(Vec<u64>, usize, Node<'t>)>, bool)> {
+) -> Option<(Compared<'t>, bool)> {
     if is_else_if(n, parent) {
         return None;
     }
@@ -989,7 +1347,12 @@ fn conditional<'t>(
         .into_iter()
         .map(|(body, at)| {
             let code: Vec<u64> = body.iter().map(|s| code_hash(*s, src, memo)).collect();
-            (code, body.len(), at)
+            let size = if flavor == Flavor::Php {
+                lines_of_code(&body)
+            } else {
+                body.len()
+            };
+            (code, size, at)
         })
         .collect();
     Some((branches, complete))
@@ -1025,6 +1388,24 @@ fn function_parts(f: Node) -> Option<(Option<Node>, Vec<Node>)> {
     (statements.len() > 1).then(|| (f.child_by_field_name("parameters"), statements))
 }
 
+/// A PHP function's parameters and body, if S4144 compares it.
+fn php_function_parts<'t>(f: Node<'t>, src: &[u8]) -> Option<(Option<Node<'t>>, Vec<Node<'t>>)> {
+    let body = statements(f.child_by_field_name("body")?);
+    let name = f
+        .child_by_field_name("name")
+        .map_or("", |n| text_of(n, src));
+    let accessor = f.kind() == "method_declaration"
+        && body.len() == 1
+        && ["get", "set", "is"].iter().any(|p| {
+            name.strip_prefix(p)
+                .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_uppercase() || c == '_'))
+        });
+    let magic = body.iter().flat_map(|s| walk(*s)).any(|t| {
+        t.kind() == "name" && matches!(text_of(t, src), "__FUNCTION__" | "__METHOD__" | "__LINE__")
+    });
+    ((body.len() > 1 || accessor) && !magic).then(|| (f.child_by_field_name("parameters"), body))
+}
+
 /// S4144: a function with the same parameters and body as one earlier in
 /// the file, of more than one statement.
 pub(super) fn identical_functions<'t>(root: Node<'t>, src: &[u8]) -> Vec<Node<'t>> {
@@ -1034,15 +1415,43 @@ pub(super) fn identical_functions<'t>(root: Node<'t>, src: &[u8]) -> Vec<Node<'t
 /// A function's parameters and body as one piece of code to compare, if it
 /// has more than one statement and is defined at its file's or class's
 /// level: a method defined under a condition (`def x ... end if y`) isn't
-/// compared, as SonarQube doesn't.
-fn function_key<'a>(f: Node, parent: Option<Node>, src: &'a [u8]) -> Option<Vec<&'a str>> {
+/// compared, as SonarQube doesn't. PHP's compares how many parameters,
+/// the return type and the body, not the parameters' names and types; an
+/// accessor (`getX`, `isX`, `setX`) counts with one statement, and a body
+/// naming `__FUNCTION__`, `__METHOD__` or `__LINE__` doesn't.
+fn function_key<'a>(
+    f: Node,
+    parent: Option<Node>,
+    flavor: Flavor,
+    src: &'a [u8],
+) -> Option<Vec<&'a str>> {
     if !is_function(f)
-        || !parent.is_some_and(|p| matches!(p.kind(), "source_file" | "program" | "body_statement"))
+        || !parent.is_some_and(|p| {
+            matches!(
+                p.kind(),
+                "source_file" | "program" | "body_statement" | "declaration_list"
+            )
+        })
     {
         return None;
     }
-    let (params, body) = function_parts(f)?;
-    let mut key = params.map(|p| tokens(p, src)).unwrap_or_default();
+    let (params, body) = if flavor == Flavor::Php {
+        php_function_parts(f, src)?
+    } else {
+        function_parts(f)?
+    };
+    let mut key = if flavor == Flavor::Php {
+        let count = params.map_or(0, |p| statements(p).len());
+        let mut key = vec![","; count];
+        key.extend(
+            f.child_by_field_name("return_type")
+                .map(|t| tokens(t, src))
+                .unwrap_or_default(),
+        );
+        key
+    } else {
+        params.map(|p| tokens(p, src)).unwrap_or_default()
+    };
     key.push("\u{0}");
     for s in &body {
         key.extend(tokens(*s, src));
@@ -1255,11 +1664,31 @@ pub(super) fn unused_parameters<'t>(method: Node<'t>, src: &[u8]) -> Vec<Node<'t
 
 // ---------------------------------------------------------------- Ruby addresses
 
-/// S1313 (Ruby): a string that is an IPv4 address (with a port too) or an
+/// S1313: a string that is an IPv4 address (with a port too) or an
 /// IPv6 one, but a loopback, unspecified, broadcast or documentation
 /// (`2001:db8::/32`) address.
 pub(super) fn hardcoded_ip(n: Node, src: &[u8]) -> bool {
-    plain_string(n, src).is_some_and(is_hardcoded_address)
+    plain_string(n, src).is_some_and(|s| {
+        is_hardcoded_address(s) || (flavor(n) == Flavor::Php && php_leading_address(s))
+    })
+}
+
+/// PHP's S1313 (SonarQube's extraction): the IPv4 address a string starts
+/// with, after a URL's scheme and user: `https://8.8.8.8/x`,
+/// `1.0.0.0-dev`. Not one in the middle of text.
+fn php_leading_address(s: &str) -> bool {
+    let rest = s.split_once("://").map_or(s, |(_, r)| r);
+    let rest = rest.split_once('@').map_or(rest, |(_, r)| r);
+    let end = rest
+        .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .unwrap_or(rest.len());
+    let (head, tail) = rest.split_at(end);
+    // `1.2.3.4.5` isn't an address; `1.2.3.4-dev` and `1.2.3.4:80` start
+    // with one.
+    !tail.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && head
+            .parse::<std::net::Ipv4Addr>()
+            .is_ok_and(|v4| !(v4.is_loopback() || v4.is_unspecified() || v4.is_broadcast()))
 }
 
 fn is_hardcoded_address(s: &str) -> bool {
