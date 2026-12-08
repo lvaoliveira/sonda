@@ -68,7 +68,7 @@ node's context (its parent, its depth, the switch or function around it)
 now get it from one walk of the file with a tree cursor, shared through
 `js_index::memo` (opened for Go and Ruby files as it is for JavaScript's),
 and branches are compared by a hash of their code built once per node, not
-by their tokens again at every level. A test analyzes 5,000 nested levels
+by their tokens again at every level. A test analyzes 2,000 nested levels
 of each language within the deadline.
 
 ### Existing rules
