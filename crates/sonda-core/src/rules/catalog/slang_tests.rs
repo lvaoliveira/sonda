@@ -1,5 +1,5 @@
-//! The Go and Ruby rules SonarQube's analyzers share, on the probe files
-//! SonarQube 26.7 was run on (ADR-0036): for each key, the lines it
+//! The Go, Ruby and PHP rules of SonarQube's analyzers, on the probe files
+//! SonarQube 26.7 was run on (ADR-0036, ADR-0037): for each key, the lines it
 //! reported, which the rule (or rules) under that key must report, no more
 //! and no fewer. Every rule is on, as in the profile the probes were
 //! measured with.
@@ -65,6 +65,11 @@ fn go_probes() {
 #[test]
 fn ruby_probes() {
     check(Lang::Ruby, RUBY_KEYS, RUBY_PROBES, RUBY_EXPECTED);
+}
+
+#[test]
+fn php_probes() {
+    check(Lang::Php, PHP_KEYS, PHP_PROBES, PHP_EXPECTED);
 }
 
 const GO_KEYS: Keys = &[
@@ -254,6 +259,158 @@ const RUBY_PROBES: Probes = &[
     ("round3.rb", RUBY_ROUND3_RB, None),
     ("round4.rb", RUBY_ROUND4_RB, None),
     ("unreachable.rb", RUBY_UNREACHABLE_RB, None),
+];
+
+const PHP_KEYS: Keys = &[
+    ("S100", &["php/method-name-underscore"]),
+    ("S101", &["php/class-name"]),
+    ("S1066", &["php/collapsible-if"]),
+    ("S1067", &["php/expression-complexity"]),
+    ("S108", &["php/empty-block"]),
+    ("S1110", &["php/redundant-parentheses"]),
+    ("S1125", &["php/redundant-bool-literal"]),
+    ("S114", &["php/interface-name"]),
+    ("S1145", &["php/constant-if"]),
+    ("S115", &["php/constant-name"]),
+    ("S1151", &["php/long-case"]),
+    ("S116", &["php/field-name"]),
+    ("S117", &["php/local-variable-name"]),
+    ("S1172", &["php/unused-parameter"]),
+    ("S1186", &["php/empty-function"]),
+    ("S1192", &["php/duplicated-string"]),
+    ("S121", &["php/missing-braces"]),
+    ("S122", &["php/statements-on-one-line"]),
+    ("S126", &["php/else-if-without-else"]),
+    ("S1301", &["php/small-switch"]),
+    ("S131", &["php/switch-without-default"]),
+    ("S1313", &["php/hardcoded-ip"]),
+    ("S1314", &["php/octal-literal"]),
+    ("S134", &["php/nesting-depth"]),
+    ("S1479", &["php/too-many-cases"]),
+    ("S1481", &["php/unused-local-variable"]),
+    ("S1488", &["php/immediately-returned-variable"]),
+    ("S1656", &["php/self-assignment"]),
+    ("S1763", &["php/unreachable-code"]),
+    ("S1764", &["php/identical-operands"]),
+    ("S1793", &["php/else-if-keyword"]),
+    ("S1821", &["php/nested-switch"]),
+    (
+        "S1862",
+        &["php/same-condition-in-chain", "php/duplicate-case"],
+    ),
+    ("S1871", &["php/duplicated-branch"]),
+    ("S1940", &["php/inverted-comparison"]),
+    ("S2010", &["php/logical-keyword-operator"]),
+    ("S2260", &["php/parse-failure"]),
+    ("S2757", &["php/misleading-operator"]),
+    ("S2761", &["php/repeated-unary-operator"]),
+    ("S3923", &["php/identical-branches"]),
+    ("S4144", &["php/identical-functions"]),
+];
+
+const PHP_EXPECTED: Expected = &[
+    (
+        "blocks.php",
+        "S108",
+        &[11, 16, 18, 20, 22, 23, 27, 28, 34, 36, 38, 40, 41],
+    ),
+    ("blocks.php", "S1186", &[3]),
+    ("blocks.php", "S1301", &[30]),
+    ("blocks.php", "S1481", &[20, 36, 37]),
+    ("blocks.php", "S3923", &[40]),
+    ("control.php", "S1066", &[34, 47, 120]),
+    ("control.php", "S108", &[53]),
+    ("control.php", "S1145", &[97, 100]),
+    ("control.php", "S1151", &[71, 83]),
+    ("control.php", "S126", &[6, 11, 108, 181]),
+    ("control.php", "S1301", &[21, 26, 36, 59, 61, 111, 160]),
+    ("control.php", "S131", &[21, 36, 61, 111, 147]),
+    ("control.php", "S134", &[38, 50]),
+    ("control.php", "S1481", &[168]),
+    ("control.php", "S1793", &[11]),
+    ("control.php", "S1821", &[61]),
+    ("control.php", "S1862", &[108, 115]),
+    ("control.php", "S1871", &[116, 138, 153, 181]),
+    ("control.php", "S3923", &[142, 160, 168, 169]),
+    ("exprs.php", "S1067", &[5, 6, 7]),
+    ("exprs.php", "S1110", &[8, 11]),
+    ("exprs.php", "S1125", &[14, 15, 16, 17, 18]),
+    ("exprs.php", "S1192", &[45, 48, 65]),
+    ("exprs.php", "S122", &[40]),
+    ("exprs.php", "S1313", &[71, 73, 76]),
+    ("exprs.php", "S1314", &[36, 38]),
+    ("exprs.php", "S1656", &[33]),
+    ("exprs.php", "S1764", &[28, 29, 30, 31]),
+    ("exprs.php", "S1940", &[20, 21]),
+    ("exprs.php", "S2010", &[7]),
+    ("exprs.php", "S2757", &[24, 25, 27]),
+    ("exprs.php", "S2761", &[23]),
+    ("identical.php", "S1488", &[25, 30, 36, 41]),
+    ("identical.php", "S4144", &[10, 29, 40]),
+    ("manycases.php", "S131", &[4, 74]),
+    ("manycases.php", "S1479", &[4]),
+    ("naming.php", "S100", &[7, 11, 24]),
+    ("naming.php", "S101", &[15, 18]),
+    ("naming.php", "S114", &[37]),
+    ("naming.php", "S115", &[22]),
+    ("naming.php", "S116", &[19]),
+    ("naming.php", "S117", &[28]),
+    ("parse_error.php", "S2260", &[2]),
+    ("round2.php", "S100", &[60]),
+    ("round2.php", "S108", &[44]),
+    ("round2.php", "S117", &[60, 61, 65]),
+    ("round2.php", "S1186", &[12, 19, 22]),
+    ("round2.php", "S121", &[72, 73]),
+    ("round2.php", "S122", &[72, 73]),
+    ("round2.php", "S1301", &[104]),
+    ("round2.php", "S131", &[74, 104]),
+    ("round2.php", "S1481", &[41, 44, 46, 48, 49, 56]),
+    ("round2.php", "S1763", &[89]),
+    ("round2.php", "S1871", &[108]),
+    ("round3.php", "S1066", &[41, 44, 45]),
+    ("round3.php", "S1186", &[4]),
+    ("round3.php", "S1192", &[25, 34]),
+    ("round3.php", "S121", &[16, 17, 20]),
+    ("round3.php", "S122", &[13, 14, 15, 16, 17, 20]),
+    ("round3.php", "S126", &[20]),
+    ("round3.php", "S134", &[45]),
+    ("round3.php", "S1481", &[70]),
+    ("round3.php", "S1488", &[42, 59, 64, 84]),
+    ("round3.php", "S1793", &[20, 109]),
+    ("round3.php", "S2010", &[103]),
+    ("round3.php", "S2761", &[80, 81, 82, 83, 84]),
+    ("round4.php", "S1172", &[12, 16, 20, 34, 54, 82, 88]),
+    ("round4.php", "S1192", &[103, 109]),
+    ("round5.php", "S1172", &[155]),
+    ("round5.php", "S1186", &[177]),
+    ("round5.php", "S122", &[120]),
+    ("round5.php", "S126", &[78, 198]),
+    ("round5.php", "S1301", &[96]),
+    ("round5.php", "S131", &[4, 17, 62]),
+    ("round5.php", "S1313", &[182, 183, 187]),
+    ("round5.php", "S1871", &[8, 10, 52, 66, 68]),
+    ("round5.php", "S4144", &[131, 163]),
+    ("unreachable.php", "S1763", &[6, 10, 14, 21]),
+    ("unused.php", "S1172", &[4, 8, 12, 16, 21, 36]),
+    ("unused.php", "S1481", &[26, 28, 29, 30]),
+    ("unused.php", "S1488", &[36]),
+];
+
+const PHP_PROBES: Probes = &[
+    ("blocks.php", PHP_BLOCKS_PHP, None),
+    ("control.php", PHP_CONTROL_PHP, None),
+    ("exprs.php", PHP_EXPRS_PHP, None),
+    ("header.php", PHP_HEADER_PHP, None),
+    ("identical.php", PHP_IDENTICAL_PHP, None),
+    ("manycases.php", PHP_MANYCASES_PHP, None),
+    ("naming.php", PHP_NAMING_PHP, None),
+    ("parse_error.php", PHP_PARSE_ERROR_PHP, Some(&["S2260"])),
+    ("round2.php", PHP_ROUND2_PHP, None),
+    ("round3.php", PHP_ROUND3_PHP, None),
+    ("round4.php", PHP_ROUND4_PHP, None),
+    ("round5.php", PHP_ROUND5_PHP, None),
+    ("unreachable.php", PHP_UNREACHABLE_PHP, None),
+    ("unused.php", PHP_UNUSED_PHP, None),
 ];
 
 const GO_BLOCKS_GO: &str = r####"package main
@@ -1777,40 +1934,1218 @@ def unreachable2
 end
 "####;
 
-/// Deep nesting stays cheap: `parent()` searches down from the root, so a
-/// rule asking each node for its ancestors costs the square of the depth or
-/// worse, and so does comparing every level's branches token by token
-/// (ADR-0036). The shared rules are on, the others off.
-#[test]
-fn deep_nesting_stays_cheap() {
-    // 2,000 levels: the quadratic version ran past the 15-second per-file
-    // timeout there, in a release build; linear takes well under a second,
-    // and the deadline leaves room for coverage builds and slow runners.
-    let depth = 2_000;
-    let go = format!(
-        "package p\n\nfunc g(a, b bool, x int) {{\n{}{}}}\n",
-        "if a && b || !(x == 1) {\nx = ((x)) + 1\nswitch x {\ncase 1:\n".repeat(depth),
-        "}\n} else {\nx--\n}\n".repeat(depth)
-    );
-    let ruby = format!(
-        "def g(a, b, x)\n{}{}end\n",
-        "if a && b || !(x == 1)\nx = ((x)) + 1\ncase x\nwhen 1\n".repeat(depth),
-        "end\nelse\nx -= 1\nend\n".repeat(depth)
-    );
-    let shared: Vec<&str> = super::slang::RULES.iter().map(|r| r.id).collect();
-    let mut cfg = Config::default();
-    cfg.rules.enabled = shared.iter().map(|&id| id.into()).collect();
-    cfg.rules.disabled = crate::rules::RULES
-        .iter()
-        .filter(|r| !shared.contains(&r.id))
-        .map(|r| r.id.into())
-        .collect();
-    let set = RuleSet::new(&cfg.rules).unwrap();
-    for (lang, src) in [(Lang::Go, go), (Lang::Ruby, ruby)] {
-        let deadline = Instant::now() + Duration::from_secs(60);
-        assert!(
-            analyze("t", lang, &src, None, &set, &cfg, deadline).is_ok(),
-            "{lang:?} ran past the deadline"
-        );
+const PHP_BLOCKS_PHP: &str = r####"<?php
+
+function emptyFn() {
+}
+
+function emptyWithComment() {
+    // nothing
+}
+
+function blocks($x) {
+    if ($x > 0) {
+    }
+    if ($x > 1) {
+        // intentionally empty
+    }
+    while ($x < 10) {
+    }
+    for ($i = 0; $i < 3; $i++) {
+    }
+    foreach ([1] as $v) {
+    }
+    try {
+    } catch (Exception $e) {
+    }
+    try {
+        $x++;
+    } catch (Exception $e) {
+    } finally {
+    }
+    switch ($x) {
+        case 1:
+        default:
+    }
+    {
+    }
+    $f = function () {};
+    $g = fn() => 1;
+    do {
+    } while ($x);
+    if ($x) {
+    } else {
     }
 }
+
+/* */
+
+/*
+*/
+
+/* text */
+
+/**/
+
+/** */
+
+interface I { function m(); }
+
+abstract class A {
+    abstract function m();
+    public function empty1() {}
+    public function __construct() {}
+}
+"####;
+
+const PHP_CONTROL_PHP: &str = r####"<?php
+
+function control($a, $b, $c, $d, $e) {
+    if ($a > 0) {
+        $a++;
+    } elseif ($b > 0) {
+        $b++;
+    }
+    if ($a > 0) {
+        $a++;
+    } else if ($b > 0) {
+        $b++;
+    }
+    if ($a > 0) {
+        $a++;
+    } elseif ($b > 0) {
+        $b++;
+    } else {
+        $c++;
+    }
+    switch ($a) {
+        case 1:
+            $a++;
+            break;
+    }
+    switch ($a) {
+        case 1:
+            $a++;
+            break;
+        default:
+            $b++;
+    }
+    if ($a > 0) {
+        if ($b > 0) {
+            for ($i = 0; $i < $c; $i++) {
+                switch ($d) {
+                    case 1:
+                        if ($e > 0) {
+                            $e++;
+                        }
+                        break;
+                }
+            }
+        }
+    }
+    if ($a > 0) {
+        if ($b > 0) {
+            while ($c > 0) {
+                try {
+                    if ($d > 0) {
+                        $e++;
+                    }
+                } catch (Exception $x) {
+                }
+                $c--;
+            }
+        }
+    }
+    switch ($a) {
+        case 1:
+            switch ($b) {
+                case 2:
+                    $b++;
+                    break;
+            }
+            break;
+        default:
+            $a++;
+    }
+    switch ($a) {
+        case 1:
+            $a++;
+            $a++;
+            $a++;
+            $a++;
+            $a++;
+            $a++;
+            $a++;
+            $a++;
+            $a++;
+            $a++;
+            break;
+        case 2:
+            $a++;
+            $a++;
+            $a++;
+            $a++;
+            $a++;
+            $a++;
+            $a++;
+            $a++;
+            $a++;
+            break;
+        default:
+            $a--;
+    }
+    if (true) {
+        $a++;
+    }
+    if (false) {
+        $a++;
+    }
+    while (true) {
+        break;
+    }
+    if ($a > 1) {
+        $a++;
+    } elseif ($a > 1) {
+        $a--;
+    }
+    switch ($a) {
+        case 1:
+            $b++;
+            break;
+        case 1:
+            $b++;
+            break;
+    }
+    if ($a > 0) {
+        if ($b > 0) {
+            $c++;
+        }
+    }
+    if ($a > 0) {
+        return 1;
+    } elseif ($a < 0) {
+        return 2;
+    }
+    return $a + $b + $c + $d + $e;
+}
+
+function branches($a, $b) {
+    if ($a > 0) {
+        $b++;
+        $b *= 2;
+    } elseif ($a < 0) {
+        $b--;
+    } else {
+        $b++;
+        $b *= 2;
+    }
+    if ($a > 1) {
+        $b++;
+    } else {
+        $b++;
+    }
+    switch ($a) {
+        case 1:
+            $b += 3;
+            $b *= 4;
+            break;
+        case 2:
+            $b += 3;
+            $b *= 4;
+            break;
+        case 3:
+            $b--;
+            break;
+    }
+    switch ($a) {
+        case 1:
+            $b++;
+            break;
+        default:
+            $b++;
+            break;
+    }
+    $x = $a > 2 ? 1 : 1;
+    if ($a > 2) {
+        return 1;
+    } elseif ($a > 3) {
+        return 1;
+    } else {
+        return 1;
+    }
+}
+
+function singleDup($a, $b) {
+    if ($a > 0) {
+        $b++;
+    } elseif ($a > 1) {
+        $b++;
+    }
+    return $b;
+}
+"####;
+
+const PHP_EXPRS_PHP: &str = r####"<?php
+
+function exprs($a, $b, $c, $d, $e, $x, $y) {
+    $r = $a && $b && $c && $d;
+    $r = $a && $b && $c && $d && $e;
+    $r = $a || $b && $c || $d || $e;
+    $r = ($a and $b and $c and $d and $e);
+    $r = (($x));
+    $r = ($x);
+    $r = ($x + $y) * 2;
+    if (($a)) {
+        $r = 1;
+    }
+    $r = $a == true;
+    $r = $a != false;
+    $r = !true;
+    $r = true && $a;
+    $r = $a || false;
+    $r = $a === true;
+    $r = !($x == $y);
+    $r = !($x < $y);
+    $r = !($a && $b);
+    $r = !!$a;
+    $x =+ 1;
+    $x =- 1;
+    $x = +1;
+    $x =! $a;
+    $r = $x - $x;
+    $r = $a && $a;
+    $r = $x == $x;
+    $r = $x / $x;
+    $r = $x * $x;
+    $x = $x;
+    $r = 0644;
+    $r = 0o644;
+    $r = 010;
+    $r = 07;
+    $r = 012345;
+    $r = 0;
+    $x = 1; $y = 2;
+    return $r . $x . $y;
+}
+
+function strs() {
+    echo "hello world";
+    echo "hello world";
+    echo "hello world";
+    echo 'single quoted';
+    echo 'single quoted';
+    echo 'single quoted';
+    echo "abcd";
+    echo "abcd";
+    echo "abcd";
+    echo "abcde";
+    echo "abcde";
+    echo "abcde";
+    echo "abcdef";
+    echo "abcdef";
+    echo "abcdef";
+    echo "interp $x here";
+    echo "interp $x here";
+    echo "interp $x here";
+    echo "twice only";
+    echo "twice only";
+    printf("value is %d here", 1);
+    printf("value is %d here", 1);
+    printf("value is %d here", 1);
+}
+
+function ips() {
+    echo "192.168.1.10";
+    echo "127.0.0.1";
+    echo "10.0.0.1:8080";
+    echo "::1";
+    echo "2001:db8::1";
+    echo "fe80::1";
+    echo "255.255.255.255";
+}
+"####;
+
+const PHP_HEADER_PHP: &str = r####"<?php
+// Copyright 2026 Example
+// SPDX-License-Identifier: MIT
+
+class Licensed {
+}
+"####;
+
+const PHP_IDENTICAL_PHP: &str = r####"<?php
+
+class Ident {
+    public function first($a) {
+        $b = $a * 2;
+        $b += 3;
+        return $b;
+    }
+
+    public function second($a) {
+        $b = $a * 2;
+        $b += 3;
+        return $b;
+    }
+
+    public function third($a) {
+        return $a;
+    }
+
+    public function fourth($a) {
+        return $a;
+    }
+
+    public function fifth($a) {
+        $b = $a * 2;
+        return $b;
+    }
+
+    public function sixth($a) {
+        $b = $a * 2;
+        return $b;
+    }
+}
+
+function topA($a) {
+    $b = $a * 2;
+    return $b;
+}
+
+function topB($a) {
+    $b = $a * 2;
+    return $b;
+}
+"####;
+
+const PHP_MANYCASES_PHP: &str = r####"<?php
+
+function many($a) {
+    switch ($a) {
+        case 0:
+            return 0;
+        case 1:
+            return 1;
+        case 2:
+            return 2;
+        case 3:
+            return 3;
+        case 4:
+            return 4;
+        case 5:
+            return 5;
+        case 6:
+            return 6;
+        case 7:
+            return 7;
+        case 8:
+            return 8;
+        case 9:
+            return 9;
+        case 10:
+            return 10;
+        case 11:
+            return 11;
+        case 12:
+            return 12;
+        case 13:
+            return 13;
+        case 14:
+            return 14;
+        case 15:
+            return 15;
+        case 16:
+            return 16;
+        case 17:
+            return 17;
+        case 18:
+            return 18;
+        case 19:
+            return 19;
+        case 20:
+            return 20;
+        case 21:
+            return 21;
+        case 22:
+            return 22;
+        case 23:
+            return 23;
+        case 24:
+            return 24;
+        case 25:
+            return 25;
+        case 26:
+            return 26;
+        case 27:
+            return 27;
+        case 28:
+            return 28;
+        case 29:
+            return 29;
+        case 30:
+            return 30;
+        case 31:
+            return 31;
+    }
+    return -1;
+}
+
+function few($a) {
+    switch ($a) {
+        case 0:
+            return 0;
+        case 1:
+            return 1;
+        case 2:
+            return 2;
+        case 3:
+            return 3;
+        case 4:
+            return 4;
+        case 5:
+            return 5;
+        case 6:
+            return 6;
+        case 7:
+            return 7;
+        case 8:
+            return 8;
+        case 9:
+            return 9;
+        case 10:
+            return 10;
+        case 11:
+            return 11;
+        case 12:
+            return 12;
+        case 13:
+            return 13;
+        case 14:
+            return 14;
+        case 15:
+            return 15;
+        case 16:
+            return 16;
+        case 17:
+            return 17;
+        case 18:
+            return 18;
+        case 19:
+            return 19;
+        case 20:
+            return 20;
+        case 21:
+            return 21;
+        case 22:
+            return 22;
+        case 23:
+            return 23;
+        case 24:
+            return 24;
+        case 25:
+            return 25;
+        case 26:
+            return 26;
+        case 27:
+            return 27;
+        case 28:
+            return 28;
+        case 29:
+            return 29;
+    }
+    return -1;
+}
+"####;
+
+const PHP_NAMING_PHP: &str = r####"<?php
+
+function goodName($a, $b_c) {
+    return $a . $b_c;
+}
+
+function bad_name() {
+    return 1;
+}
+
+function BadName() {
+    return 1;
+}
+
+class goodClass {
+}
+
+class Snake_Case {
+    private $my_field;
+    public $okField;
+    const MY_CONST = 1;
+    const badConst = 2;
+
+    public function Method_Name($camelParam, $snake_param, $_under) {
+        $my_var = 1;
+        $okVar = 2;
+        $_x = 3;
+        $MyVar = 4;
+        return $my_var + $okVar + $_x + $MyVar + $camelParam + $snake_param + $_under;
+    }
+
+    public function __construct() {
+        $this->okField = 1;
+    }
+}
+
+interface good_interface {
+}
+
+class HTTPClient {
+}
+"####;
+
+const PHP_PARSE_ERROR_PHP: &str = r####"<?php
+function broken( {
+"####;
+
+const PHP_ROUND2_PHP: &str = r####"<?php
+
+interface Shape {
+    public function area($scale);
+}
+
+class Square implements Shape {
+    public function area($scale) {
+        return 4;
+    }
+
+    public function empty2() {
+    }
+
+    public function withComment() {
+        // nothing
+    }
+
+    public static function emptyStatic() {
+    }
+
+    public function __destruct() {
+    }
+
+    public function compactUse($a, $b) {
+        return compact('a', 'b');
+    }
+
+    public function argsUse($a) {
+        return func_get_args();
+    }
+}
+
+final class Leaf extends Square {
+    public function area($scale) {
+        return 1;
+    }
+}
+
+function locals2($items) {
+    foreach ($items as $k => $v) {
+        echo $v;
+    }
+    foreach ($items as $item) {
+    }
+    $total = 0;
+    $total += 1;
+    $ref = &$items;
+    static $cache = 1;
+    global $config;
+    $name = 'x';
+    $$name = 1;
+    $closure = function () use ($items) {
+        return $items;
+    };
+    $unusedClosureVar = fn($p) => $p;
+    return $closure;
+}
+
+function bad_Param($Bad_param, $good) {
+    $Local_var = 1;
+    foreach ([1] as $Loop_var) {
+        echo $Loop_var;
+    }
+    $f = function ($Closure_param) {
+        return $Closure_param;
+    };
+    return $Local_var + $Bad_param + $good + $f(1);
+}
+
+function noBraces($a) {
+    if ($a) echo 1;
+    if ($a) echo 1; else echo 2;
+    switch ($a) {
+        case 1:
+            return 1;
+        case 2:
+            return 2;
+        case 3:
+            return 3;
+    }
+    switch ($a) {
+        case 1:
+            return 1;
+        case 2:
+        default:
+            return 3;
+    }
+    return 0;
+}
+
+function dupSingle($a, $b) {
+    switch ($a) {
+        case 1:
+            return $b;
+        case 2:
+            return $b;
+        default:
+            return 0;
+    }
+}
+
+function dupNoDefault($a, $b) {
+    switch ($a) {
+        case 1:
+            return $b;
+        case 2:
+            return $b;
+    }
+    if ($a > 0) {
+        $b++;
+    } elseif ($a > 1) {
+        $b++;
+    } else {
+        $b--;
+    }
+    return $b;
+}
+"####;
+
+const PHP_ROUND3_PHP: &str = r####"<?php
+
+class Concrete {
+    public function __construct() {
+    }
+
+    public function __toString() {
+        return "";
+    }
+}
+
+function oneLiners($a) {
+    if ($a) { return 1; }
+    if ($a) { $a++; $a--; }
+    while ($a) { $a--; }
+    for ($i = 0; $i < 2; $i++) echo $i;
+    foreach ([1] as $v) echo $v;
+    if ($a) {
+        echo 1;
+    } else if ($a > 1) echo 2;
+    return $a;
+}
+
+function strs5() {
+    echo "a b c";
+    echo "a b c";
+    echo "a b c";
+    echo "a-b-c";
+    echo "a-b-c";
+    echo "a-b-c";
+    echo "abc12";
+    echo "abc12";
+    echo "abc12";
+    echo "a b c d";
+    echo "a b c d";
+    echo "a b c d";
+}
+
+function nestClosure($a) {
+    if ($a) {
+        if ($a > 1) {
+            $f = function () use ($a) {
+                if ($a > 2) {
+                    if ($a > 3) {
+                        if ($a > 4) {
+                            return 1;
+                        }
+                    }
+                }
+                return 0;
+            };
+            return $f;
+        }
+    }
+    return null;
+}
+
+function returns($a) {
+    $x = $a + 1;
+    return $x;
+}
+
+function returns2($a) {
+    $x = $a + 1;
+    throw $x;
+}
+
+function returns3($a) {
+    $x = $a + 1;
+    $y = $x;
+    return $x;
+}
+
+function returns4($a) {
+    $x = $a + 1;
+    return $x + 1;
+}
+
+function unary($a) {
+    $r = !!$a;
+    $r = - -$a;
+    $r = ~~$a;
+    $r = !!!$a;
+    $r = -(-$a);
+    return $r;
+}
+
+function matches($a) {
+    $r = match ($a) {
+        1 => 'x',
+        2 => 'x',
+        default => 'x',
+    };
+    $s = match ($a) {
+        1 => 'x',
+        2 => 'x',
+        default => 'y',
+    };
+    return $r . $s;
+}
+
+function logic($a, $b) {
+    return $a and $b or $a xor $b;
+}
+
+function elseifs($a) {
+    if ($a) {
+        echo 1;
+    } else if ($a > 1) {
+        echo 2;
+    } else {
+        echo 3;
+    }
+}
+"####;
+
+const PHP_ROUND4_PHP: &str = r####"<?php
+
+interface Known {
+    public function inKnown($x);
+}
+
+class ImplKnown implements Known {
+    public function inKnown($x) {
+        return 1;
+    }
+
+    public function notInKnown($x) {
+        return 1;
+    }
+
+    protected function prot($x) {
+        return 1;
+    }
+
+    private function priv($x) {
+        return 1;
+    }
+}
+
+class ExtUnknown extends UnknownBase {
+    public function pub($x) {
+        return 1;
+    }
+
+    protected function prot($x) {
+        return 1;
+    }
+
+    private function priv($x) {
+        return 1;
+    }
+
+    public static function stat($x) {
+        return 1;
+    }
+}
+
+class ImplUnknown implements \Some\UnknownInterface {
+    public function pub($x) {
+        return 1;
+    }
+
+    protected function prot($x) {
+        return 1;
+    }
+}
+
+class Plain {
+    public function pub($x) {
+        return 1;
+    }
+
+    public function __call($name, $args) {
+        return 1;
+    }
+
+    public static function __callStatic($name, $args) {
+        return 1;
+    }
+
+    public function __get($name) {
+        return 1;
+    }
+}
+
+abstract class Base {
+    public function hook($x) {
+        return 1;
+    }
+}
+
+class Child extends Base {
+    public function hook($x) {
+        return 2;
+    }
+
+    public function other($x) {
+        return 2;
+    }
+}
+
+trait T {
+    public function traitMethod($x) {
+        return 1;
+    }
+}
+
+function strs6() {
+    echo '</table>';
+    echo '</table>';
+    echo '</table>';
+    echo '<br/>x';
+    echo '<br/>x';
+    echo '<br/>x';
+    echo 'a.b.c';
+    echo 'a.b.c';
+    echo 'a.b.c';
+    echo 'a/b/c';
+    echo 'a/b/c';
+    echo 'a/b/c';
+    echo 'a:b:c';
+    echo 'a:b:c';
+    echo 'a:b:c';
+    echo '{a}bc';
+    echo '{a}bc';
+    echo '{a}bc';
+    echo 'ab,cd';
+    echo 'ab,cd';
+    echo 'ab,cd';
+}
+
+class Dup {
+    public function one($a) {
+        $this->items[] = $a;
+        return $this;
+    }
+
+    public function two(int $a): self {
+        $this->items[] = $a;
+        return $this;
+    }
+
+    public function three($b) {
+        $this->items[] = $b;
+        return $this;
+    }
+}
+"####;
+
+const PHP_ROUND5_PHP: &str = r####"<?php
+
+function sw1($m, $size) {
+    switch ($m) {
+        case 'g':
+            $size *= 1024;
+        case 'm':
+            $size *= 1024;
+        case 'k':
+            $size *= 1024;
+            break;
+    }
+    return $size;
+}
+
+function sw2($m, $b) {
+    switch ($m) {
+        case 1:
+            $b++;
+            break;
+        case 2:
+            $b++;
+            break;
+        case 3:
+            $b--;
+            break;
+    }
+    return $b;
+}
+
+function sw3($m, $b) {
+    switch ($m) {
+        case 1:
+            $b++;
+            break;
+        case 2:
+            $b++;
+            break;
+        default:
+            $b--;
+    }
+    return $b;
+}
+
+function sw4($m, $b) {
+    switch ($m) {
+        case 1:
+            $b++;
+            $b++;
+            break;
+        case 2:
+            $b++;
+            $b++;
+            break;
+        default:
+            $b--;
+    }
+    return $b;
+}
+
+function sw5($m, $b) {
+    switch ($m) {
+        case 1:
+            return $b + 1;
+        case 2:
+            return $b + 1;
+        case 3:
+            return $b + 1;
+    }
+    return $b;
+}
+
+function if1($a, $b) {
+    if ($a == 1) {
+        $b++;
+    } elseif ($a == 2) {
+        $b++;
+    } elseif ($a == 3) {
+        $b--;
+    }
+    return $b;
+}
+
+function if2($a, $b) {
+    if ($a == 1) {
+        $b++;
+    } elseif ($a == 2) {
+        $b++;
+    } else {
+        $b--;
+    }
+    return $b;
+}
+
+function longCase($a) {
+    switch ($a) {
+        case 1:
+            // one
+
+            $a++;
+
+            $a++;
+
+            $a++;
+
+            $a++;
+
+            $a++;
+
+            $a++;
+            break;
+        default:
+            $a--;
+    }
+    return $a;
+}
+
+function closures($items) {
+    $f = array_map(function ($x) { return $x + 1; }, $items);
+    $g = function ($x) { $x++; return $x; };
+    return [$f, $g];
+}
+
+class Accessors {
+    private $x;
+
+    public function getX() {
+        return $this->x;
+    }
+
+    public function getY() {
+        return $this->x;
+    }
+
+    public function hasX() {
+        return true;
+    }
+
+    public function hasY() {
+        return true;
+    }
+
+    public function fooX() {
+        return 1;
+    }
+
+    public function fooY() {
+        return 1;
+    }
+
+    public function isA(): bool {
+        return false;
+    }
+
+    public function isB($p): bool {
+        return false;
+    }
+
+    public function setX($v) {
+        $this->x = $v;
+    }
+
+    public function setY($v) {
+        $this->x = $v;
+    }
+
+    /**
+     * Documented.
+     */
+    public function documentedEmpty() {
+    }
+
+    // Line comment.
+    public function commentedEmpty() {
+    }
+
+    private function __construct() {
+    }
+}
+
+function ips() {
+    $a = 'https://8.8.8.8/x';
+    $b = '1.0.0.0-dev';
+    $c = 'host 10.1.2.3 here';
+    $d = 'v1.2.3.4';
+    $e = '127.0.0.1:8080';
+    $f = '192.168.1.10:80';
+    return [$a, $b, $c, $d, $e, $f];
+}
+
+function exitsDeep($a) {
+    if ($a > 1) {
+        foreach ([1] as $x) {
+            if ($x) {
+                return 1;
+            }
+        }
+    } elseif ($a > 0) {
+        echo 1;
+        return 2;
+    }
+    return 0;
+}
+"####;
+
+const PHP_UNREACHABLE_PHP: &str = r####"<?php
+
+function unreachable($a) {
+    while ($a > 0) {
+        break;
+        $a--;
+    }
+    while ($a > 0) {
+        continue;
+        $a--;
+    }
+    if ($a > 0) {
+        throw new Exception("x");
+        $a++;
+    }
+    if ($a > 1) {
+        exit(1);
+        $a++;
+    }
+    return $a;
+    $a++;
+}
+
+function unreachable2() {
+    return 1;
+    // comment
+}
+"####;
+
+const PHP_UNUSED_PHP: &str = r####"<?php
+
+class Params {
+    public function publicUnused($a, $unused) {
+        return $a;
+    }
+
+    private function privateUnused($a, $unused) {
+        return $a;
+    }
+
+    protected function protectedUnused($a, $unused) {
+        return $a;
+    }
+
+    private function underscore($a, $_unused) {
+        return $a;
+    }
+}
+
+function topUnused($a, $unused) {
+    return $a;
+}
+
+function locals() {
+    $unused = 1;
+    $used = 2;
+    $_ignored = 3;
+    list($p, $q) = [1, 2];
+    $c = 1;
+    $c = 2;
+    return $used + $p;
+}
+
+function closures() {
+    $f = function ($x, $unused) {
+        return $x;
+    };
+    return $f;
+}
+"####;

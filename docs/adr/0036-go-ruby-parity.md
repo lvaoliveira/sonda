@@ -109,7 +109,7 @@ Cost: 2.8% of the analysis of the four projects' Go and Ruby files, from
 ## Consequences
 
 - Go and Ruby are measured, with rows in `docs/sonar-parity/`; PHP is
-  measured too (13 of 232) and comes next.
+  measured too (13 of 232) and comes next ([ADR-0037](0037-php-parity.md)).
 - What remains different on the four projects is in the `common/` rules,
   which this doesn't change: `common/function-length` uses one threshold
   (80 lines) where SonarQube's S138 is 120 in Go and 100 in Ruby, and is on
