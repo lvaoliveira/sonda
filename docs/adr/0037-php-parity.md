@@ -116,3 +116,5 @@ sonda's that SonarQube doesn't have; the misses are the 11 S1172 above.
   need types.
 - S1172 would need the project's classes to resolve overriding across
   files, as the taint analysis already lists them for its project pass.
+- The second batch, declarations, control flow and PSR's formatting, is
+  [ADR-0038](0038-php-parity-2.md).

@@ -153,8 +153,9 @@ pub(super) static RULES: &[Rule] = &[
         id: "php/unreachable-code",
         name: "Statements after a jump should not be unreachable",
         description: "Code after a `return`, `throw`, `break`, `continue` or `goto` in the same block never runs, nor \
-                      code after an `if` or a `switch` all of whose ways out jump. (`exit` is a function call to \
-                      SonarQube, so code after it isn't reported.)",
+                      code after an `if` or a `switch` all of whose ways out jump, nor the update of a `for` (the \
+                      condition of a `do`) whose body always leaves it. Each dead block is reported, up to a label. \
+                      (`exit` is a function call to SonarQube, so code after it isn't reported.)",
         message: "Remove this unreachable code.",
         category: Bug,
         severity: Major,
@@ -162,8 +163,9 @@ pub(super) static RULES: &[Rule] = &[
         sonar: &[exact("S1763")],
         check: Check::Query {
             langs: PHP,
-            query: "(compound_statement) @match",
-            filter: Some(Find(unreachable_statement)),
+            query: "[(compound_statement) (colon_block) (case_statement) (default_statement) (for_statement) \
+                     (do_statement)] @match",
+            filter: Some(FindAll(unreachable_statements)),
         },
         example: Some(Example {
             lang: Lang::Php,
@@ -543,27 +545,44 @@ fn last_statement_of_clause(clause: Node) -> Option<Node> {
     last_statement(clause).filter(|l| Some(*l) != value)
 }
 
-/// The first statement after one that always leaves the block.
-fn unreachable_statement<'t>(n: Node<'t>, _src: &[u8]) -> Option<Node<'t>> {
+/// The statements that start unreachable code: each right after one that
+/// always leaves the block (a label is reachable again, by a `goto`), and
+/// the update of a `for`, or the condition of a `do`, whose body never
+/// gets to its end.
+fn unreachable_statements<'t>(n: Node<'t>, src: &[u8]) -> Vec<Node<'t>> {
+    let field = match n.kind() {
+        "for_statement" => Some("update"),
+        "do_statement" => Some("condition"),
+        _ => None,
+    };
+    if let Some(field) = field {
+        return if super::php_parity2::never_repeats(n, src) {
+            n.child_by_field_name(field).into_iter().collect()
+        } else {
+            Vec::new()
+        };
+    }
+    let value = n.child_by_field_name("value");
+    let mut out = Vec::new();
     let mut c = n.walk();
     let mut jumped = false;
     for s in n.named_children(&mut c) {
-        if s.kind() == "comment" {
+        if s.kind() == "comment" || Some(s) == value {
             continue;
         }
-        if jumped {
-            // A label can be the target of a `goto`; declarations are hoisted.
-            if matches!(
-                s.kind(),
-                "named_label_statement" | "function_definition" | "class_declaration"
-            ) {
-                continue;
+        match s.kind() {
+            "named_label_statement" => jumped = false,
+            // Declarations are hoisted.
+            "function_definition" | "class_declaration" => {}
+            _ => {
+                if jumped {
+                    out.push(s);
+                }
+                jumped = jumps(s);
             }
-            return Some(s);
         }
-        jumped = jumps(s);
     }
-    None
+    out
 }
 
 fn loosely_compares_a_hash(n: Node, src: &[u8]) -> bool {
