@@ -24,7 +24,7 @@ Refreshed by `scripts/sonar_parity.py` on 2026-12-08, against SonarQube 26.7.0.1
 | C# | 446 | 429 | 15 | 2 | 0 | 0 |
 | Rust | 85 | 40 | 45 | 0 | 0 | 0 |
 | Go | 36 | 32 | 4 | 0 | 0 | 0 |
-| PHP | 232 | 54 | 1 | 176 | 0 | 1 |
+| PHP | 232 | 91 | 1 | 139 | 0 | 1 |
 | Ruby | 42 | 38 | 4 | 0 | 0 | 0 |
 
 ## Known gaps

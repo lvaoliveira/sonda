@@ -369,7 +369,7 @@ fn variable<'a>(v: Node, src: &'a [u8]) -> Option<&'a str> {
 
 /// A function's parameters' name nodes (`variable_name`), with their own
 /// node: `$p` and the parameter declaring it.
-fn parameters<'t>(f: Node<'t>) -> Vec<(Node<'t>, Node<'t>)> {
+pub(super) fn parameters<'t>(f: Node<'t>) -> Vec<(Node<'t>, Node<'t>)> {
     let Some(list) = f.child_by_field_name("parameters") else {
         return Vec::new();
     };
@@ -435,9 +435,10 @@ fn bad_local_names<'t>(f: Node<'t>, src: &[u8]) -> Vec<Node<'t>> {
 // ---------------------------------------------------------------- unused
 
 /// Whether a function's code reads its variables in ways not written as
-/// variables: `compact('a')`, `func_get_args()`, `extract()`, an
-/// `include`. (`$$name` reads `$name`.)
-fn reads_dynamically(nodes: &[Node], src: &[u8]) -> bool {
+/// variables: `compact('a')`, `func_get_args()`, `extract()`, and, with
+/// `includes`, an `include` (the file it includes sees them; SonarQube
+/// counts that for parameters, not locals). `$$name` reads `$name`.
+fn reads_dynamically(nodes: &[Node], src: &[u8], includes: bool) -> bool {
     nodes.iter().any(|n| match n.kind() {
         "function_call_expression" => n.child_by_field_name("function").is_some_and(|f| {
             matches!(
@@ -456,7 +457,7 @@ fn reads_dynamically(nodes: &[Node], src: &[u8]) -> bool {
         "include_expression"
         | "include_once_expression"
         | "require_expression"
-        | "require_once_expression" => true,
+        | "require_once_expression" => includes,
         _ => false,
     })
 }
@@ -468,7 +469,7 @@ type Types = HashMap<String, (HashSet<String>, Vec<String>)>;
 
 /// A type's name as declared or referred to: without its namespace, in
 /// lower case, as PHP's names aren't case-sensitive.
-fn type_key(name: &str) -> String {
+pub(super) fn type_key(name: &str) -> String {
     name.rsplit('\\')
         .next()
         .unwrap_or(name)
@@ -606,7 +607,7 @@ fn unused_parameters<'t>(f: Node<'t>, src: &[u8]) -> Vec<Node<'t>> {
     }
     let nodes = walk(body);
     let indirect = nodes.iter().any(|n| n.kind() == "dynamic_variable_name");
-    if indirect || reads_dynamically(&nodes, src) {
+    if indirect || reads_dynamically(&nodes, src, true) {
         return Vec::new();
     }
     let used: HashSet<&str> = nodes.iter().filter_map(|n| variable(*n, src)).collect();
@@ -625,7 +626,7 @@ fn unused_parameters<'t>(f: Node<'t>, src: &[u8]) -> Vec<Node<'t>> {
 }
 
 /// Superglobals, which no function declares.
-const SUPERGLOBALS: &[&str] = &[
+pub(super) const SUPERGLOBALS: &[&str] = &[
     "GLOBALS", "_SERVER", "_GET", "_POST", "_FILES", "_COOKIE", "_SESSION", "_REQUEST", "_ENV",
     "this",
 ];
@@ -658,7 +659,7 @@ fn writes(n: Node, parent: Node) -> bool {
 fn unused_locals<'t>(f: Node<'t>, src: &[u8]) -> Vec<Node<'t>> {
     let body = own_body(f);
     let nodes: Vec<Node> = body.iter().map(|(n, _)| *n).collect();
-    if reads_dynamically(&nodes, src) {
+    if reads_dynamically(&nodes, src, false) {
         return Vec::new();
     }
     // A closure's variables captured by reference (`use (&$x)`) are its
@@ -728,7 +729,9 @@ fn has_unbraced_body(n: Node, _src: &[u8]) -> bool {
     let Some(body) = n.child_by_field_name("body") else {
         return false;
     };
-    let exempt = n.kind() == "else_clause" && body.kind() == "if_statement";
+    // `while ($busy);` is S1116's.
+    let exempt = (n.kind() == "else_clause" && body.kind() == "if_statement")
+        || body.kind() == "empty_statement";
     !exempt && !matches!(body.kind(), "compound_statement" | "colon_block")
 }
 
@@ -739,7 +742,7 @@ fn is_statement(n: Node) -> bool {
     (kind.ends_with("_statement")
         && !matches!(
             kind,
-            "compound_statement" | "case_statement" | "default_statement"
+            "compound_statement" | "case_statement" | "default_statement" | "empty_statement"
         ))
         || matches!(
             kind,
@@ -760,23 +763,26 @@ fn statements_sharing_a_line<'t>(root: Node<'t>, _src: &[u8]) -> Vec<Node<'t>> {
     let mut out = Vec::new();
     // By line and function (its start), whether reported already.
     let mut first_on: HashMap<(usize, usize), bool> = HashMap::new();
-    let mut stack = vec![(root, 0)];
-    while let Some((n, scope)) = stack.pop() {
-        let inner = if matches!(
-            n.kind(),
-            "anonymous_function" | "arrow_function" | "function_definition" | "method_declaration"
-        ) {
-            n.start_byte()
-        } else {
-            scope
+    // Each node with its function's start and, in a closure, the closure's
+    // first line: SonarQube counts a closure's statements on that line
+    // only.
+    let mut stack = vec![(root, 0, None)];
+    while let Some((n, scope, closure_row)) = stack.pop() {
+        let (inner, inner_row) = match n.kind() {
+            "anonymous_function" | "arrow_function" => {
+                (n.start_byte(), Some(n.start_position().row))
+            }
+            "function_definition" | "method_declaration" => (n.start_byte(), None),
+            _ => (scope, closure_row),
         };
         let mut c = n.walk();
         let children: Vec<Node> = n.named_children(&mut c).collect();
-        stack.extend(children.into_iter().rev().map(|k| (k, inner)));
-        if !is_statement(n) {
+        stack.extend(children.into_iter().rev().map(|k| (k, inner, inner_row)));
+        let row = n.start_position().row;
+        if !is_statement(n) || closure_row.is_some_and(|r| r != row) {
             continue;
         }
-        let key = (n.start_position().row, scope);
+        let key = (row, scope);
         match first_on.get_mut(&key) {
             None => {
                 first_on.insert(key, false);
