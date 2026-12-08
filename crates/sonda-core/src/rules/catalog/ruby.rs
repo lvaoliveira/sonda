@@ -61,7 +61,7 @@ const STATEMENT_LISTS: &[&str] = &[
 /// `catalog::OFF_BY_DEFAULT`). An empty method is an idiom in Ruby: a
 /// Rails action that only renders its view, a hook a subclass overrides, a
 /// null object. Rails alone has over 500.
-pub(super) static OFF_BY_DEFAULT: &[&str] = &["ruby/empty-method"];
+pub(super) static OFF_BY_DEFAULT: &[&str] = &[];
 
 pub(super) static RULES: &[Rule] = &[
     Rule {
@@ -73,7 +73,7 @@ pub(super) static RULES: &[Rule] = &[
         category: Bug,
         severity: Major,
         effort_minutes: 3,
-        sonar: &[],
+        sonar: &[exact("S1656")],
         check: Check::Query {
             langs: RUBY,
             query: "(assignment left: (_) right: (_)) @match",
@@ -93,7 +93,7 @@ pub(super) static RULES: &[Rule] = &[
         category: Bug,
         severity: Major,
         effort_minutes: 5,
-        sonar: &[],
+        sonar: &[exact("S1764")],
         check: Check::Query {
             langs: RUBY,
             query: "(binary left: (_) right: (_)) @match",
@@ -113,7 +113,7 @@ pub(super) static RULES: &[Rule] = &[
         category: Bug,
         severity: Major,
         effort_minutes: 5,
-        sonar: &[],
+        sonar: &[exact("S1862")],
         check: Check::Query {
             langs: RUBY,
             query: "(if) @match",
@@ -134,7 +134,7 @@ pub(super) static RULES: &[Rule] = &[
         category: Bug,
         severity: Major,
         effort_minutes: 5,
-        sonar: &[],
+        sonar: &[exact("S1862")],
         check: Check::Query {
             langs: RUBY,
             query: "(case) @match",
@@ -154,7 +154,7 @@ pub(super) static RULES: &[Rule] = &[
         category: Bug,
         severity: Major,
         effort_minutes: 5,
-        sonar: &[],
+        sonar: &[related("S1763")],
         check: Check::Query {
             langs: RUBY,
             query: "[(program) (then) (else) (body_statement) (block_body) (begin) (ensure)] @match",
@@ -258,7 +258,7 @@ pub(super) static RULES: &[Rule] = &[
         category: CodeSmell,
         severity: Major,
         effort_minutes: 5,
-        sonar: &[],
+        sonar: &[exact("S1186")],
         check: Check::Query {
             langs: RUBY,
             query: "[(method) (singleton_method)] @match",
@@ -300,10 +300,11 @@ pub(super) static RULES: &[Rule] = &[
         category: CodeSmell,
         severity: Major,
         effort_minutes: 5,
-        sonar: &[],
+        sonar: &[exact("S1066")],
         check: Check::Query {
             langs: RUBY,
-            query: "(if) @match",
+            // An `elsif` with only an `if` inside, and no `else` after, too.
+            query: "[(if) (elsif)] @match",
             filter: Some(Keep(is_collapsible)),
         },
         example: Some(Example {
@@ -334,17 +335,19 @@ pub(super) static RULES: &[Rule] = &[
     },
     Rule {
         id: "ruby/method-name-camelcase",
-        name: "Method names should be snake_case",
-        description: "Ruby names methods in snake_case (RuboCop's `Naming/MethodName`); a camelCase name is one \
-                      from another language.",
+        name: "Method names should comply with a naming convention",
+        description: "Ruby names methods in snake_case (RuboCop's `Naming/MethodName`), maybe ending in `!`, `?` \
+                      or `=`, or an operator: SonarQube's default format, \
+                      `^(@{0,2}[\\da-z_]+[!?=]?)|([*+-/%=!><~]+)|(\\[]=?)$`, matched whole.",
         message: "Rename this method in snake_case.",
         category: CodeSmell,
         severity: Minor,
         effort_minutes: 5,
-        sonar: &[],
+        sonar: &[exact("S100")],
         check: Check::Query {
             langs: RUBY,
-            query: "[(method name: (identifier) @match) (singleton_method name: (identifier) @match)]",
+            // A capitalized name (`def BadName`) parses as a constant.
+            query: "[(method name: (_) @match) (singleton_method name: (_) @match)]",
             filter: Some(Keep(is_camel_case)),
         },
         example: Some(Example {
@@ -599,7 +602,8 @@ fn is_a_debugger_call(n: Node, src: &[u8]) -> bool {
     }
 }
 
-/// An `if` with another `if` for its only statement, and no `else`.
+/// An `if` with another `if`, `unless` or modifier `if` for its only
+/// statement, and no `else` on either.
 fn is_collapsible(n: Node, _src: &[u8]) -> bool {
     if n.child_by_field_name("alternative").is_some() {
         return false;
@@ -612,7 +616,8 @@ fn is_collapsible(n: Node, _src: &[u8]) -> bool {
         .named_children(&mut c)
         .filter(|s| s.kind() != "comment")
         .collect();
-    matches!(statements.as_slice(), [inner] if inner.kind() == "if" && inner.child_by_field_name("alternative").is_none())
+    // SonarQube merges an `unless` or a modifier (`x if y`) inside too.
+    matches!(statements.as_slice(), [inner] if matches!(inner.kind(), "if" | "unless" | "if_modifier" | "unless_modifier") && inner.child_by_field_name("alternative").is_none())
 }
 
 /// The `return` that ends a method.
@@ -636,11 +641,10 @@ fn final_return<'t>(n: Node<'t>, _src: &[u8]) -> Option<Node<'t>> {
     statements.last().copied().filter(|s| s.kind() == "return")
 }
 
+/// A method name other than SonarQube's default format (S100), matched
+/// whole: snake_case, maybe ending in `!`, `?` or `=`, or an operator.
 fn is_camel_case(n: Node, src: &[u8]) -> bool {
-    let name = text_of(n, src);
-    !name.contains('_')
-        && name.chars().any(|c| c.is_ascii_lowercase())
-        && name.chars().any(|c| c.is_ascii_uppercase())
+    !super::slang_rules::is_ruby_method_name(text_of(n, src))
 }
 
 /// A global that isn't one of Ruby's own.
@@ -726,6 +730,7 @@ mod tests {
         let src = "class A\n  @@n = 1\n  $count = 2\n  $stdout = nil\n  $0 = 'x'\n  def getValue; 1; end\n  def get_value; 1; end\n  def self.setUp; 1; end\n  def Integer(x); x; end\nend\n";
         assert_eq!(flagged("ruby/class-variable", src), [2]);
         assert_eq!(flagged("ruby/global-variable", src), [3]);
-        assert_eq!(flagged("ruby/method-name-camelcase", src), [6, 8]);
+        // `Integer(x)`, Kernel's conversion style, isn't SonarQube's format either.
+        assert_eq!(flagged("ruby/method-name-camelcase", src), [6, 8, 9]);
     }
 }

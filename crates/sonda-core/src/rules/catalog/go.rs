@@ -99,7 +99,7 @@ pub(super) static RULES: &[Rule] = &[
         category: Bug,
         severity: Major,
         effort_minutes: 3,
-        sonar: &[],
+        sonar: &[exact("S1656")],
         check: Check::Query {
             langs: GO,
             query: "(assignment_statement left: (expression_list) right: (expression_list)) @match",
@@ -120,7 +120,7 @@ pub(super) static RULES: &[Rule] = &[
         category: Bug,
         severity: Major,
         effort_minutes: 5,
-        sonar: &[],
+        sonar: &[related("S1764")],
         check: Check::Query {
             langs: GO,
             query: "(binary_expression left: (_) right: (_)) @match",
@@ -140,7 +140,7 @@ pub(super) static RULES: &[Rule] = &[
         category: Bug,
         severity: Major,
         effort_minutes: 5,
-        sonar: &[],
+        sonar: &[exact("S1862")],
         check: Check::Query {
             langs: GO,
             query: "(if_statement condition: (_)) @match",
@@ -160,7 +160,7 @@ pub(super) static RULES: &[Rule] = &[
         category: Bug,
         severity: Major,
         effort_minutes: 5,
-        sonar: &[],
+        sonar: &[related("S1862")],
         check: Check::Query {
             langs: GO,
             query: "(expression_switch_statement) @match",
@@ -223,7 +223,7 @@ pub(super) static RULES: &[Rule] = &[
         category: Bug,
         severity: Major,
         effort_minutes: 5,
-        sonar: &[],
+        sonar: &[related("S1763")],
         check: Check::Query {
             langs: GO,
             query: "(statement_list) @match",
@@ -305,7 +305,7 @@ pub(super) static RULES: &[Rule] = &[
         category: CodeSmell,
         severity: Major,
         effort_minutes: 5,
-        sonar: &[],
+        sonar: &[related("S1186")],
         check: Check::Query {
             langs: GO,
             query: "(function_declaration name: (identifier) body: (block)) @match",
@@ -390,7 +390,7 @@ pub(super) static RULES: &[Rule] = &[
         category: CodeSmell,
         severity: Minor,
         effort_minutes: 5,
-        sonar: &[],
+        sonar: &[exact("S100")],
         check: Check::Query {
             langs: GO,
             query: "[(function_declaration name: (identifier) @name) (method_declaration name: (field_identifier) @name)] @match",

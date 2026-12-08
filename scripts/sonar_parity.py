@@ -36,6 +36,9 @@ LANGUAGES = {
     "cpp": ("C++", {"cpp"}),
     "cs": ("C#", {"csharp"}),
     "rust": ("Rust", {"rust"}),
+    "go": ("Go", {"go"}),
+    "php": ("PHP", {"php"}),
+    "ruby": ("Ruby", {"ruby"}),
 }
 TIERS = ("syntactic", "types", "dataflow")
 

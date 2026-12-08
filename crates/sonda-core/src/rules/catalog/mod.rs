@@ -105,6 +105,10 @@ mod rs_security;
 mod ruby;
 mod ruby_injection;
 mod ruby_security;
+mod slang;
+mod slang_rules;
+#[cfg(test)]
+mod slang_tests;
 pub(super) mod standards;
 
 pub(super) use super::Filter::{Find, FindAll, FindSaying, Keep};
@@ -396,6 +400,7 @@ static MODULES: &[(&[Rule], &[&str])] = &[
     (php::RULES, php::OFF_BY_DEFAULT),
     (php_security::RULES, &[]),
     (ruby::RULES, ruby::OFF_BY_DEFAULT),
+    (slang::RULES, slang::OFF_BY_DEFAULT),
     (ruby_security::RULES, &[]),
     (ruby_injection::RULES, &[]),
     (php_injection::RULES, php_injection::OFF_BY_DEFAULT),
