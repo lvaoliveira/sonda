@@ -114,3 +114,5 @@ but the 7 calls into other files above.
   project's functions and classes, like S1172, S1185, S2166 and S3984.
 - The control-flow graph can serve other flow rules of PHP's, such as
   SonarQube's S2259 or S3516.
+- The fourth batch, the regular expression rules, is
+  [ADR-0040](0040-php-parity-4.md).

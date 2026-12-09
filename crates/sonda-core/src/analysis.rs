@@ -310,16 +310,49 @@ impl<'a> Ctx<'a> {
     fn issue(&self, active: &ActiveRule, node: Node, message: String, effort: u32) -> Issue {
         let start = node.start_position();
         let end = node.end_position();
+        self.issue_between(
+            active,
+            (start.row, start.column),
+            (end.row, end.column),
+            message,
+            effort,
+        )
+    }
+
+    /// An issue on a byte range of the file.
+    fn issue_at(
+        &self,
+        active: &ActiveRule,
+        range: std::ops::Range<usize>,
+        message: String,
+        effort: u32,
+    ) -> Issue {
+        let (start, end) = (
+            self.lines.position(range.start),
+            self.lines.position(range.end),
+        );
+        self.issue_between(active, start, end, message, effort)
+    }
+
+    /// An issue from one (row, byte column) to another.
+    fn issue_between(
+        &self,
+        active: &ActiveRule,
+        start: (usize, usize),
+        end: (usize, usize),
+        message: String,
+        effort: u32,
+    ) -> Issue {
         Issue {
             rule: active.rule.id,
             severity: active.severity,
             category: active.rule.category,
             message,
             path: self.path.to_string(),
-            line: start.row + 1,
-            column: self.lines.char_column(start.row, start.column),
-            end_line: end.row + 1,
-            end_column: self.lines.char_column(end.row, end.column),
+            line: start.0 + 1,
+            column: self.lines.char_column(start.0, start.1),
+            end_line: end.0 + 1,
+            end_column: self.lines.char_column(end.0, end.1),
             effort_minutes: effort,
             is_new: true,
             // Set once the file's issues are final; see `fingerprints`.
@@ -2317,6 +2350,8 @@ fn filtered_nodes<'t>(
             .into_iter()
             .collect(),
         Some(Filter::FindAll(find)) => find(node, bytes).into_iter().map(|n| (n, None)).collect(),
+        // Reported at their ranges by `run_queries_in`.
+        Some(Filter::FindRanges(_)) => Vec::new(),
     }
 }
 
@@ -2421,20 +2456,13 @@ fn run_queries_in(
             {
                 continue;
             }
-            let found = m
+            let captured = m
                 .captures()
                 .iter()
                 .filter(|c| c.index == cq.match_capture)
-                .flat_map(|cap| filtered_nodes(filter, cap.node, bytes))
-                .filter(|(node, _)| within.is_none_or(|w| w.covers(node.start_byte())));
-            for (node, message) in found {
-                let msg = message.unwrap_or_else(|| active.rule.message.to_string());
-                let node = match lang {
-                    Lang::Java => java_anchor(node),
-                    Lang::JavaScript | Lang::TypeScript | Lang::Tsx => js_chain_anchor(node),
-                    _ => node,
-                };
-                issues.push(ctx.issue(active, node, msg, active.rule.effort_minutes));
+                .map(|c| c.node);
+            for node in captured {
+                capture_issues(ctx, lang, active, filter, node, within, &mut issues);
             }
         }
     }
@@ -2442,6 +2470,42 @@ fn run_queries_in(
         return Err(FileError::QueryTimeout);
     }
     Ok(issues)
+}
+
+/// The issues a query rule reports for one captured node: at the nodes or
+/// ranges its filter finds, inside `within` when given.
+fn capture_issues(
+    ctx: &Ctx,
+    lang: Lang,
+    active: &ActiveRule,
+    filter: Option<Filter>,
+    node: Node,
+    within: Option<&crate::rust_macros::Shadow>,
+    issues: &mut Vec<Issue>,
+) {
+    let bytes = ctx.src.as_bytes();
+    let effort = active.rule.effort_minutes;
+    if let Some(Filter::FindRanges(find)) = filter {
+        for range in find(node, bytes) {
+            if within.is_none_or(|w| w.covers(range.start)) {
+                let msg = active.rule.message.to_string();
+                issues.push(ctx.issue_at(active, range, msg, effort));
+            }
+        }
+        return;
+    }
+    let found = filtered_nodes(filter, node, bytes)
+        .into_iter()
+        .filter(|(node, _)| within.is_none_or(|w| w.covers(node.start_byte())));
+    for (node, message) in found {
+        let msg = message.unwrap_or_else(|| active.rule.message.to_string());
+        let node = match lang {
+            Lang::Java => java_anchor(node),
+            Lang::JavaScript | Lang::TypeScript | Lang::Tsx => js_chain_anchor(node),
+            _ => node,
+        };
+        issues.push(ctx.issue(active, node, msg, effort));
+    }
 }
 
 /// What the rules find inside the arguments of Rust's expression macros,
@@ -5334,6 +5398,15 @@ impl<'a> LineIndex<'a> {
         };
         let end = self.starts.get(row + 1).map_or(self.src.len(), |&e| e - 1);
         &self.src[start..end.max(start)]
+    }
+
+    /// The row of a byte offset, and its byte column there.
+    fn position(&self, byte: usize) -> (usize, usize) {
+        let row = self
+            .starts
+            .partition_point(|&s| s <= byte)
+            .saturating_sub(1);
+        (row, byte - self.starts[row])
     }
 
     /// Converts a tree-sitter byte column to a 1-based character column.

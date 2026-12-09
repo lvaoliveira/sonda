@@ -6,6 +6,7 @@
 //! costs a skipped pattern, never a stack overflow.
 
 pub(crate) mod dotnet;
+pub(crate) mod pcre;
 
 const MAX_DEPTH: usize = 64;
 const MAX_NODES: usize = 4000;

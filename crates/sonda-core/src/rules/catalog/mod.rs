@@ -88,6 +88,7 @@ mod php_liveness;
 mod php_parity;
 mod php_parity2;
 mod php_parity3;
+mod php_regex;
 mod php_security;
 mod py;
 mod py_cdk;
@@ -115,7 +116,7 @@ mod slang_rules;
 mod slang_tests;
 pub(super) mod standards;
 
-pub(super) use super::Filter::{Find, FindAll, FindSaying, Keep};
+pub(super) use super::Filter::{Find, FindAll, FindRanges, FindSaying, Keep};
 pub(super) use super::{Check, Example, Rule, exact, related};
 pub(super) use crate::lang::{
     C_CPP, C_ONLY, CPP_ONLY, CSHARP, JAVA, JS_TS, JSX, Lang, PYTHON, RUST, TS,
@@ -320,8 +321,8 @@ pub(super) fn first_below<'t>(
 mod prelude {
     pub(super) use super::{
         Blocker, Bug, C_CPP, C_ONLY, CPP_ONLY, CSHARP, Check, CodeSmell, Critical, Example, Find,
-        FindAll, FindSaying, Info, JAVA, JS_TS, JSX, Keep, Lang, Major, Minor, Node, PYTHON, RUST,
-        Rule, TS, Vulnerability, bare_except, empty_block, exact, first_below,
+        FindAll, FindRanges, FindSaying, Info, JAVA, JS_TS, JSX, Keep, Lang, Major, Minor, Node,
+        PYTHON, RUST, Rule, TS, Vulnerability, bare_except, empty_block, exact, first_below,
         has_equality_operator, no_arguments, not_nullish_comparison, related,
     };
 }
@@ -406,6 +407,7 @@ static MODULES: &[(&[Rule], &[&str])] = &[
     (php_parity::RULES, php_parity::OFF_BY_DEFAULT),
     (php_parity2::RULES, &[]),
     (php_parity3::RULES, &[]),
+    (php_regex::RULES, php_regex::OFF_BY_DEFAULT),
     (ruby::RULES, ruby::OFF_BY_DEFAULT),
     (slang::RULES, slang::OFF_BY_DEFAULT),
     (ruby_security::RULES, &[]),
