@@ -7,3 +7,6 @@
 # and remove the line once the version is 14 days old.
 serde_json 1.0.157  RUSTSEC-2026-0649, RUSTSEC-2026-0650, RUSTSEC-2026-0659
 pin-project-lite 0.2.19  soundness: earlier versions break the pin drop guarantee (taiki-e/pin-project-lite#100), all yanked, which cargo deny rejects
+serde 1.0.230  1.0.229 yanked, which cargo deny rejects, and sonda-core requires ^1.0.229
+serde_core 1.0.230  1.0.229 yanked, which cargo deny rejects, and sonda-core requires ^1.0.229
+serde_derive 1.0.230  1.0.229 yanked, which cargo deny rejects, and sonda-core requires ^1.0.229
