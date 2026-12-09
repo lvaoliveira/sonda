@@ -11,12 +11,12 @@ use crate::rules::RuleSet;
 use std::time::{Duration, Instant};
 
 /// SonarQube's keys, and the rules that answer to each.
-type Keys = &'static [(&'static str, &'static [&'static str])];
+pub(super) type Keys = &'static [(&'static str, &'static [&'static str])];
 /// The probes: a file's name, its source, and the keys compared in it
 /// (all of them, unless given).
-type Probes = &'static [(&'static str, &'static str, Option<&'static [&'static str]>)];
+pub(super) type Probes = &'static [(&'static str, &'static str, Option<&'static [&'static str]>)];
 /// The lines SonarQube reported, by file and key; none where not listed.
-type Expected = &'static [(&'static str, &'static str, &'static [usize])];
+pub(super) type Expected = &'static [(&'static str, &'static str, &'static [usize])];
 
 /// The lines each of `rules` reports in `src`, together.
 fn lines(lang: Lang, path: &str, src: &str, rules: &[&str]) -> Vec<usize> {
@@ -37,7 +37,7 @@ fn lines(lang: Lang, path: &str, src: &str, rules: &[&str]) -> Vec<usize> {
 }
 
 /// Every probe's lines, for every key, against SonarQube's.
-fn check(lang: Lang, keys: Keys, probes: Probes, expected: Expected) {
+pub(super) fn check(lang: Lang, keys: Keys, probes: Probes, expected: Expected) {
     for (name, src, only) in probes {
         let path = format!("src/{name}");
         for (key, rules) in keys {

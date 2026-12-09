@@ -93,6 +93,8 @@ mod php_parity2;
 mod php_parity3;
 mod php_regex;
 mod php_security;
+#[cfg(test)]
+mod php_security_probes;
 mod py;
 mod py_cdk;
 mod py_extra;
