@@ -145,3 +145,5 @@ on every finding.
   for PHP would need the rest of the shared checks, its ReDoS analysis.
 - What remains of PHP's default profile is mostly security, PHPUnit and
   WordPress rules, and rules about other files' classes.
+- The fifth batch, the security rules, is
+  [ADR-0041](0041-php-parity-5.md).

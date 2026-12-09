@@ -83,6 +83,9 @@ mod js_syntax;
 mod js_syntax2;
 mod js_vue;
 mod php;
+mod php_hotspots;
+mod php_hotspots_read;
+mod php_hotspots_text;
 mod php_injection;
 mod php_liveness;
 mod php_parity;
@@ -90,6 +93,8 @@ mod php_parity2;
 mod php_parity3;
 mod php_regex;
 mod php_security;
+#[cfg(test)]
+mod php_security_probes;
 mod py;
 mod py_cdk;
 mod py_extra;
@@ -408,6 +413,7 @@ static MODULES: &[(&[Rule], &[&str])] = &[
     (php_parity2::RULES, &[]),
     (php_parity3::RULES, &[]),
     (php_regex::RULES, php_regex::OFF_BY_DEFAULT),
+    (php_hotspots::RULES, &[]),
     (ruby::RULES, ruby::OFF_BY_DEFAULT),
     (slang::RULES, slang::OFF_BY_DEFAULT),
     (ruby_security::RULES, &[]),

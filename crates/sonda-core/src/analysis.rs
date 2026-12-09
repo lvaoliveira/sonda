@@ -2231,32 +2231,8 @@ fn skipped_for_path(active: &ActiveRule, path: &str) -> bool {
     match active.rule.id {
         "py/wildcard-import" => path.rsplit(['/', '\\']).next() == Some("__init__.py"),
         "cs/iserializable-without-constructor" => rules::in_csharp_test_project(path),
-        // A translation file says `'password' => 'contrasenya'`: a label.
-        "php/hardcoded-credentials" => is_message_catalog(path),
         _ => false,
     }
-}
-
-/// Whether `path` is in a directory of translations (Laravel's `lang`,
-/// `resources/lang`, a `locales` or `translations` folder).
-fn is_message_catalog(path: &str) -> bool {
-    path.to_ascii_lowercase()
-        .split(['/', '\\'])
-        .rev()
-        .skip(1)
-        .any(|d| {
-            matches!(
-                d,
-                "lang"
-                    | "langs"
-                    | "languages"
-                    | "locale"
-                    | "locales"
-                    | "translations"
-                    | "i18n"
-                    | "l10n"
-            )
-        })
 }
 
 /// The Java version each rule's suggestion needs: on code that targets an
@@ -2443,7 +2419,7 @@ fn run_queries_in(
     let tooling = is_tooling_file(ctx.path, lang);
     let path = ctx.path;
     // Declarations by name, for the filters that look one up.
-    let _declarations = file_index(lang, root, bytes);
+    let _declarations = file_index(lang, root, bytes, path);
     let options = QueryCursorOptions::new().progress_callback(&mut check_deadline);
     let mut matches = cursor.matches_with_options(&cq.query, root, bytes, options);
     while let Some(m) = matches.next() {
@@ -2554,11 +2530,16 @@ fn macro_argument_issues(
 /// TypeScript's declarations by name, and for Go, Ruby and PHP what the
 /// rules their SonarQube analyzers share find over the whole file, computed
 /// once for all of them (ADR-0036).
-fn file_index(lang: Lang, root: Node, bytes: &[u8]) -> Option<crate::rules::js_index::Scope> {
+fn file_index(
+    lang: Lang,
+    root: Node,
+    bytes: &[u8],
+    path: &str,
+) -> Option<crate::rules::js_index::Scope> {
     if crate::lang::JS_TS.contains(&lang) {
-        Some(crate::rules::js_index::scope(root, bytes))
+        Some(crate::rules::js_index::scope(root, bytes, path))
     } else if matches!(lang, Lang::Go | Lang::Ruby | Lang::Php) {
-        Some(crate::rules::js_index::memo_scope(root, bytes))
+        Some(crate::rules::js_index::memo_scope(root, bytes, path))
     } else {
         None
     }
@@ -5675,25 +5656,6 @@ pub(crate) mod tests {
         ] {
             assert!(!is_tooling_file(path, lang), "{path}");
         }
-    }
-
-    #[test]
-    fn translations_are_not_credentials() {
-        assert!(is_message_catalog("lang/es/auth.php"));
-        assert!(is_message_catalog("resources/lang/en/passwords.php"));
-        assert!(!is_message_catalog("app/Models/lang.php"));
-        assert!(!is_message_catalog("app/Auth/Passwords.php"));
-        let src = "<?php\nreturn ['password' => 'contrasenya1'];\n$db = ['password' => 'hunter2-prod'];\n";
-        let mut cfg = Config::default();
-        cfg.rules.enabled = vec!["php/hardcoded-credentials".to_string()];
-        let found = |path| {
-            rules_reporting(path, Lang::Php, src, &cfg)
-                .iter()
-                .filter(|r| **r == "php/hardcoded-credentials")
-                .count()
-        };
-        assert_eq!(found("app/db.php"), 2);
-        assert_eq!(found("resources/lang/es/auth.php"), 0);
     }
 
     #[test]

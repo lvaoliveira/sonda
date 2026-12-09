@@ -609,7 +609,7 @@ fn argument<'t>(call: Node<'t>, name: &str, position: usize, src: &[u8]) -> Opti
 }
 
 /// A single-quoted string, or a double-quoted one without interpolation.
-fn is_plain_string(n: Node) -> bool {
+pub(super) fn is_plain_string(n: Node) -> bool {
     match n.kind() {
         "string" => true,
         "encapsed_string" => {
@@ -647,7 +647,7 @@ fn resolved_literal<'t>(n: Node<'t>, src: &[u8]) -> Option<Node<'t>> {
 
 /// The value of the only assignment to the variable in its function, or
 /// in the file outside functions; none when it's also destructured into.
-fn unique_value<'t>(var: Node<'t>, src: &[u8]) -> Option<Node<'t>> {
+pub(super) fn unique_value<'t>(var: Node<'t>, src: &[u8]) -> Option<Node<'t>> {
     let name = text_of(var, src);
     let scope = std::iter::successors(var.parent(), Node::parent).find(|p| {
         matches!(
