@@ -1,7 +1,7 @@
 # Compatibility with SonarQube rules
 
 Which SonarQube rule keys have an equivalent in sonda ([ADR-0007](../adr/0007-sonarqube-rule-parity.md)).
-Refreshed by `scripts/sonar_parity.py` on 2026-12-08, against SonarQube 26.7.0.124771.
+Refreshed by `scripts/sonar_parity.py` on 2026-12-09, against SonarQube 26.7.0.124771.
 
 - **done**: a sonda rule covers it (`exact` in sonda's catalog);
   **partial**: a sonda rule is related but differs, for example syntactic where
@@ -24,7 +24,7 @@ Refreshed by `scripts/sonar_parity.py` on 2026-12-08, against SonarQube 26.7.0.1
 | C# | 446 | 429 | 15 | 2 | 0 | 0 |
 | Rust | 85 | 40 | 45 | 0 | 0 | 0 |
 | Go | 36 | 32 | 4 | 0 | 0 | 0 |
-| PHP | 232 | 91 | 1 | 139 | 0 | 1 |
+| PHP | 232 | 119 | 1 | 111 | 0 | 1 |
 | Ruby | 42 | 38 | 4 | 0 | 0 | 0 |
 
 ## Known gaps

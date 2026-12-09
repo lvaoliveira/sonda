@@ -785,13 +785,13 @@ pub(super) static RULES: &[Rule] = &[
 // ---------------------------------------------------------------- the tree
 
 /// A node's children, its tokens included.
-fn children(n: Node) -> Vec<Node> {
+pub(super) fn children(n: Node) -> Vec<Node> {
     let mut c = n.walk();
     n.children(&mut c).collect()
 }
 
 /// A name in lower case, without a leading `\`.
-fn lower_name(n: Node, src: &[u8]) -> String {
+pub(super) fn lower_name(n: Node, src: &[u8]) -> String {
     text_of(n, src)
         .trim_start_matches('\\')
         .to_ascii_lowercase()
@@ -799,7 +799,7 @@ fn lower_name(n: Node, src: &[u8]) -> String {
 
 /// The nodes under `n`, `n` included, without those inside the functions
 /// and classes it holds: a function's own code, or a file's.
-fn own_nodes(n: Node) -> Vec<Node> {
+pub(super) fn own_nodes(n: Node) -> Vec<Node> {
     let mut out = Vec::new();
     let mut stack = vec![n];
     while let Some(x) = stack.pop() {
@@ -832,7 +832,7 @@ fn is_scope(n: Node) -> bool {
 
 /// The file's root, from any node (once per file: `Node::parent` is
 /// slow).
-fn root_of(n: Node) -> Node {
+pub(super) fn root_of(n: Node) -> Node {
     std::iter::successors(Some(n), Node::parent)
         .last()
         .unwrap_or(n)
@@ -840,13 +840,13 @@ fn root_of(n: Node) -> Node {
 
 /// What a file's names refer to: whether it declares a namespace, and its
 /// `use` imports (alias to imported name, in lower case).
-struct Names {
+pub(super) struct Names {
     namespaced: bool,
-    imports: HashMap<String, String>,
+    pub(super) imports: HashMap<String, String>,
 }
 
 /// The file's [`Names`], computed once per file.
-fn file_names(n: Node, src: &[u8]) -> Rc<Names> {
+pub(super) fn file_names(n: Node, src: &[u8]) -> Rc<Names> {
     js_index::memo(src, ("php_names", b""), || {
         let root = root_of(n);
         let mut names = Names {
@@ -885,7 +885,7 @@ fn file_names(n: Node, src: &[u8]) -> Rc<Names> {
 /// The global class a name in code refers to, in lower case: `\Exception`,
 /// `Exception` outside a namespace, or a name imported with `use`. None
 /// for a class of a namespace.
-fn global_class(name: Node, src: &[u8]) -> Option<String> {
+pub(super) fn global_class(name: Node, src: &[u8]) -> Option<String> {
     let text = text_of(name, src);
     if let Some(global) = text.strip_prefix('\\') {
         return (!global.contains('\\')).then(|| global.to_ascii_lowercase());
@@ -957,7 +957,7 @@ fn extends_one_of(
 }
 
 /// A method's or property's modifiers.
-fn modifiers(n: Node) -> Vec<Node> {
+pub(super) fn modifiers(n: Node) -> Vec<Node> {
     children(n)
         .into_iter()
         // `&` before a method's name returns by reference: not a modifier.
@@ -1024,7 +1024,7 @@ fn declares_several_properties(n: Node, _src: &[u8]) -> bool {
 }
 
 /// The methods a class-like node declares.
-fn methods(class: Node) -> Vec<Node> {
+pub(super) fn methods(class: Node) -> Vec<Node> {
     class
         .child_by_field_name("body")
         .or_else(|| {
@@ -1042,7 +1042,7 @@ fn methods(class: Node) -> Vec<Node> {
 }
 
 /// A method's name in lower case.
-fn method_name(m: Node, src: &[u8]) -> String {
+pub(super) fn method_name(m: Node, src: &[u8]) -> String {
     m.child_by_field_name("name")
         .map(|n| text_of(n, src).to_ascii_lowercase())
         .unwrap_or_default()
@@ -2078,7 +2078,7 @@ enum Jump {
 }
 
 /// The level a `break n` or `continue n` names (1 by default).
-fn jump_levels(n: Node, src: &[u8]) -> usize {
+pub(super) fn jump_levels(n: Node, src: &[u8]) -> usize {
     statements(n)
         .first()
         .map(|l| text_of(unparen(*l), src).parse().unwrap_or(1))

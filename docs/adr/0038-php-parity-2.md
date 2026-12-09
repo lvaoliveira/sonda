@@ -115,3 +115,6 @@ WordPress 6.7.1 scans in 5.9 s, as before.
   classes.
 - S1172, S1185, S2166 and S3984 would all gain from the project's classes,
   as the taint analysis already lists them for its project pass.
+- The third batch, liveness, class members, exception hierarchies, calls
+  to the file's functions and the layout of braces, is
+  [ADR-0039](0039-php-parity-3.md).

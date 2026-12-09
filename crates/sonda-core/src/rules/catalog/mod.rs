@@ -84,8 +84,10 @@ mod js_syntax2;
 mod js_vue;
 mod php;
 mod php_injection;
+mod php_liveness;
 mod php_parity;
 mod php_parity2;
+mod php_parity3;
 mod php_security;
 mod py;
 mod py_cdk;
@@ -403,6 +405,7 @@ static MODULES: &[(&[Rule], &[&str])] = &[
     (php_security::RULES, &[]),
     (php_parity::RULES, php_parity::OFF_BY_DEFAULT),
     (php_parity2::RULES, &[]),
+    (php_parity3::RULES, &[]),
     (ruby::RULES, ruby::OFF_BY_DEFAULT),
     (slang::RULES, slang::OFF_BY_DEFAULT),
     (ruby_security::RULES, &[]),
