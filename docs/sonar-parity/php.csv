@@ -67,7 +67,7 @@ php:S1451,code_smell,blocker,no,all,syntactic,partial,php/missing-license-header
 php:S1479,code_smell,major,yes,all,syntactic,done,php/too-many-cases,,
 php:S1481,code_smell,minor,yes,all,syntactic,done,php/unused-local-variable,,
 php:S1488,code_smell,minor,yes,all,syntactic,done,php/immediately-returned-variable,,
-php:S1523,vulnerability,critical,yes,main,syntactic,todo,,95 470,A03
+php:S1523,vulnerability,critical,yes,main,syntactic,done,php/eval,95 470,A03
 php:S1541,code_smell,critical,no,main,syntactic,todo,,,
 php:S1578,code_smell,minor,no,main,syntactic,todo,,,
 php:S1599,code_smell,blocker,yes,main,syntactic,done,php/variable-variable,,
@@ -122,35 +122,35 @@ php:S2044,code_smell,major,no,main,syntactic,todo,,,
 php:S2046,code_smell,minor,no,main,syntactic,todo,,,
 php:S2047,code_smell,major,no,all,syntactic,todo,,,
 php:S2050,code_smell,minor,no,main,syntactic,todo,,,
-php:S2053,vulnerability,critical,yes,main,syntactic,todo,,759 760,A02
-php:S2068,vulnerability,major,yes,main,syntactic,todo,,259 798,A07
+php:S2053,vulnerability,critical,yes,main,syntactic,done,php/static-salt,759 760,A02
+php:S2068,vulnerability,major,yes,main,syntactic,done,php/hardcoded-credentials,259 798,A07
 php:S2070,vulnerability,critical,no,main,syntactic,deprecated,,,
-php:S2077,vulnerability,major,yes,main,syntactic,todo,,89 943,A03
-php:S2092,vulnerability,minor,yes,main,syntactic,todo,,311 315 614,A04 A05
-php:S2115,vulnerability,blocker,yes,main,syntactic,todo,,521,A07
+php:S2077,vulnerability,major,yes,main,syntactic,done,php/sql-concatenation,89 943,A03
+php:S2092,vulnerability,minor,yes,main,syntactic,done,php/cookie-not-secure,311 315 614,A04 A05
+php:S2115,vulnerability,blocker,yes,main,syntactic,done,php/empty-db-password,521,A07
 php:S2123,bug,major,yes,all,syntactic,done,php/useless-increment,,
 php:S2166,code_smell,major,yes,main,syntactic,done,php/exception-class-name,,
 php:S2187,code_smell,blocker,yes,test,syntactic,todo,,,
 php:S2201,bug,major,yes,main,syntactic,done,php/ignored-return-value,,
 php:S2234,code_smell,major,yes,all,syntactic,done,php/swapped-arguments,,
-php:S2245,vulnerability,major,yes,main,syntactic,todo,,326 330 338 1241,A02
+php:S2245,vulnerability,major,yes,main,syntactic,done,php/weak-random,326 330 338 1241,A02
 php:S2251,bug,major,yes,all,syntactic,done,php/for-wrong-direction,,
 php:S2260,code_smell,major,no,all,syntactic,done,php/parse-failure,,
 php:S2277,vulnerability,critical,no,main,syntactic,deprecated,,,
 php:S2278,vulnerability,blocker,no,main,syntactic,deprecated,,,
-php:S2612,vulnerability,major,yes,main,syntactic,todo,,266 732,A01 A04
+php:S2612,vulnerability,major,yes,main,syntactic,done,php/permissive-file-mode,266 732,A01 A04
 php:S2681,code_smell,major,yes,all,syntactic,done,php/misleading-indentation,,
 php:S2699,code_smell,blocker,yes,test,syntactic,todo,,,
 php:S2701,code_smell,critical,no,test,syntactic,todo,,,
 php:S2737,code_smell,minor,yes,main,syntactic,done,php/catch-only-rethrows,,
-php:S2755,vulnerability,blocker,yes,main,syntactic,todo,,611 827,A05
+php:S2755,vulnerability,blocker,yes,main,syntactic,done,php/xxe,611 827,A05
 php:S2757,bug,major,yes,all,syntactic,done,php/misleading-operator,,
 php:S2761,bug,major,yes,all,syntactic,done,php/repeated-unary-operator,,
 php:S2830,code_smell,major,no,main,syntactic,todo,,,
 php:S2918,code_smell,major,no,main,syntactic,todo,,,
 php:S2964,vulnerability,minor,no,main,syntactic,deprecated,,,
 php:S3011,code_smell,major,yes,main,syntactic,done,php/reflection-accessibility,,
-php:S3330,vulnerability,minor,yes,main,syntactic,todo,,1004,A05
+php:S3330,vulnerability,minor,yes,main,syntactic,done,php/cookie-not-httponly,1004,A05
 php:S3332,vulnerability,critical,no,main,syntactic,deprecated,,,
 php:S3333,vulnerability,blocker,no,main,syntactic,todo,,23 36,A05
 php:S3334,vulnerability,blocker,no,main,syntactic,todo,,16,A05
@@ -173,34 +173,34 @@ php:S3984,bug,major,yes,all,syntactic,done,php/exception-not-thrown,,
 php:S4142,code_smell,major,no,main,syntactic,deprecated,,,
 php:S4143,bug,major,yes,all,syntactic,done,php/overwritten-array-element,,
 php:S4144,code_smell,major,yes,all,syntactic,done,php/identical-functions,,
-php:S4423,vulnerability,critical,yes,main,syntactic,todo,,295 326 327,A02 A07
-php:S4426,vulnerability,critical,yes,main,syntactic,todo,,326,A02
-php:S4433,vulnerability,critical,yes,main,syntactic,todo,,521,A07
-php:S4502,vulnerability,critical,yes,main,syntactic,todo,,352,A01
-php:S4507,vulnerability,minor,yes,main,syntactic,todo,,215 489,A05
+php:S4423,vulnerability,critical,yes,main,syntactic,done,php/weak-tls-version,295 326 327,A02 A07
+php:S4426,vulnerability,critical,yes,main,syntactic,done,php/weak-key-size,326,A02
+php:S4433,vulnerability,critical,yes,main,syntactic,done,php/ldap-anonymous-bind,521,A07
+php:S4502,vulnerability,critical,yes,main,syntactic,done,php/csrf-disabled,352,A01
+php:S4507,vulnerability,minor,yes,main,syntactic,done,php/debug-enabled,215 489,A05
 php:S4524,code_smell,critical,yes,all,syntactic,done,php/default-not-first-or-last,,
-php:S4790,vulnerability,critical,yes,main,syntactic,todo,,1240,A02
+php:S4790,vulnerability,critical,yes,main,syntactic,done,php/weak-hash,1240,A02
 php:S4824,bug,critical,yes,all,syntactic,done,php/foreach-reference-not-unset,,
 php:S4828,code_smell,critical,no,main,syntactic,deprecated,,,
-php:S4830,vulnerability,critical,yes,main,syntactic,todo,,295,A02 A05 A07
+php:S4830,vulnerability,critical,yes,main,syntactic,done,php/tls-unverified,295,A02 A05 A07
 php:S4833,code_smell,major,yes,main,syntactic,todo,,,
 php:S5042,code_smell,major,no,main,syntactic,deprecated,,,
-php:S5122,vulnerability,major,yes,main,syntactic,todo,,346 942,A05 A07
-php:S5328,vulnerability,major,yes,all,syntactic,todo,,330 340,A04 A07
-php:S5332,vulnerability,minor,yes,main,syntactic,todo,,200 319,A02
+php:S5122,vulnerability,major,yes,main,syntactic,done,php/cors-any-origin,346 942,A05 A07
+php:S5328,vulnerability,major,yes,all,syntactic,done,php/session-id-from-input,330 340,A04 A07
+php:S5332,vulnerability,minor,yes,main,syntactic,done,php/cleartext-url,200 319,A02
 php:S5361,code_smell,critical,yes,all,syntactic,done,php/preg-replace-plain-string,,
-php:S5527,vulnerability,critical,yes,main,syntactic,todo,,297,A02 A05 A07
-php:S5542,vulnerability,critical,yes,main,syntactic,todo,,327 780,A02
-php:S5547,vulnerability,critical,yes,main,syntactic,todo,,326 327,A02
+php:S5527,vulnerability,critical,yes,main,syntactic,done,php/tls-hostname-unverified,297,A02 A05 A07
+php:S5542,vulnerability,critical,yes,main,syntactic,done,php/insecure-cipher-mode,327 780,A02
+php:S5547,vulnerability,critical,yes,main,syntactic,done,php/weak-cipher,326 327,A02
 php:S5632,bug,blocker,yes,all,syntactic,done,php/throw-non-throwable,,
-php:S5693,vulnerability,major,yes,all,syntactic,todo,,400 770,A05
+php:S5693,vulnerability,major,yes,all,syntactic,done,php/upload-size-unlimited,400 770,A05
 php:S5708,bug,blocker,yes,all,syntactic,done,php/catch-non-throwable,,
 php:S5713,code_smell,minor,yes,all,syntactic,done,php/redundant-multi-catch,,
 php:S5779,bug,critical,yes,test,syntactic,todo,,,
 php:S5783,bug,critical,no,test,syntactic,todo,,,
 php:S5785,code_smell,major,yes,test,syntactic,todo,,,
 php:S5797,code_smell,critical,yes,all,syntactic,done,php/constant-condition,,
-php:S5808,vulnerability,major,yes,main,syntactic,todo,,285,A01
+php:S5808,vulnerability,major,yes,main,syntactic,done,php/voter-always-grants,285,A01
 php:S5842,bug,minor,yes,all,syntactic,done,php/regex-repeat-matches-empty,,
 php:S5843,code_smell,major,yes,all,syntactic,done,php/regex-too-complex,,
 php:S5850,bug,major,yes,all,syntactic,done,php/regex-anchor-alternation,,
@@ -211,7 +211,7 @@ php:S5863,bug,major,yes,test,syntactic,todo,,,
 php:S5867,code_smell,minor,no,all,syntactic,done,php/regex-unicode-unaware,,
 php:S5868,bug,major,yes,all,syntactic,done,php/regex-grapheme-in-class,,
 php:S5869,code_smell,major,yes,all,syntactic,done,php/regex-duplicate-class-member,,
-php:S5876,vulnerability,critical,yes,main,syntactic,todo,,384,A07
+php:S5876,vulnerability,critical,yes,main,syntactic,done,php/session-fixation-disabled,384,A07
 php:S5899,code_smell,major,no,test,syntactic,todo,,,
 php:S5911,bug,blocker,yes,all,syntactic,todo,,,
 php:S5915,bug,critical,no,test,syntactic,todo,,,

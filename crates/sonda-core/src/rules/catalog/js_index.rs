@@ -36,6 +36,8 @@ struct Index {
     root: usize,
     src: (usize, usize),
     by_name: ByName,
+    /// The file's path, as the scan names it.
+    path: String,
     /// What [`memo`] computed, by its key.
     memo: HashMap<(&'static str, Vec<u8>), Rc<dyn Any>>,
 }
@@ -45,7 +47,7 @@ thread_local! {
 }
 
 /// Indexes `root`'s tree until the returned guard drops.
-pub(crate) fn scope(root: Node, src: &[u8]) -> Scope {
+pub(crate) fn scope(root: Node, src: &[u8], path: &str) -> Scope {
     let mut by_name = ByName::new();
     let mut visit = |n: Node| {
         if let Some(kind) = KINDS.iter().find(|k| **k == n.kind())
@@ -65,6 +67,7 @@ pub(crate) fn scope(root: Node, src: &[u8]) -> Scope {
             root: root.id(),
             src: (src.as_ptr() as usize, src.len()),
             by_name,
+            path: path.to_string(),
             memo: HashMap::new(),
         });
     });
@@ -74,12 +77,13 @@ pub(crate) fn scope(root: Node, src: &[u8]) -> Scope {
 /// Opens a [`memo`] for `root`'s tree until the returned guard drops, with
 /// no declarations indexed: for languages whose rules only need the memo
 /// (Go's and Ruby's shared ones, ADR-0036).
-pub(crate) fn memo_scope(root: Node, src: &[u8]) -> Scope {
+pub(crate) fn memo_scope(root: Node, src: &[u8], path: &str) -> Scope {
     INDEX.with(|i| {
         i.borrow_mut().push(Index {
             root: root.id(),
             src: (src.as_ptr() as usize, src.len()),
             by_name: ByName::new(),
+            path: path.to_string(),
             memo: HashMap::new(),
         });
     });
@@ -95,6 +99,18 @@ impl Drop for Scope {
             i.borrow_mut().pop();
         });
     }
+}
+
+/// The path of the file whose source is `src`, while its rules run.
+pub(super) fn file_path(src: &[u8]) -> Option<String> {
+    let here = (src.as_ptr() as usize, src.len());
+    INDEX.with(|i| {
+        i.borrow()
+            .iter()
+            .rev()
+            .find(|x| x.src == here)
+            .map(|x| x.path.clone())
+    })
 }
 
 /// `compute`'s value for `key`, computed once while the file whose source
@@ -220,7 +236,7 @@ mod tests {
             .iter()
             .map(|(k, n)| named(probe, k, n, src.as_bytes()))
             .collect();
-        let _scope = scope(root, src.as_bytes());
+        let _scope = scope(root, src.as_bytes(), "");
         let indexed: Vec<Vec<_>> = queries
             .iter()
             .map(|(k, n)| named(probe, k, n, src.as_bytes()))
@@ -253,7 +269,7 @@ mod tests {
     fn another_tree_is_walked_not_looked_up() {
         let (s1, s2) = ("const a = 1;\n", "let x;\nconst a = 2;\n");
         let (t1, t2) = (tree(s1), tree(s2));
-        let _scope = scope(t1.root_node(), s1.as_bytes());
+        let _scope = scope(t1.root_node(), s1.as_bytes(), "");
         let found = named(
             t2.root_node(),
             &["variable_declarator"],
@@ -269,7 +285,7 @@ mod tests {
         let src = "const a = 1;\n";
         let t = tree(src);
         {
-            let _scope = scope(t.root_node(), src.as_bytes());
+            let _scope = scope(t.root_node(), src.as_bytes(), "");
             INDEX.with(|i| assert_eq!(i.borrow().len(), 1));
         }
         INDEX.with(|i| assert!(i.borrow().is_empty()));
@@ -290,12 +306,12 @@ mod tests {
         assert_eq!((get(), get()), (7, 7));
         assert_eq!(calls.get(), 2);
         {
-            let _scope = scope(t.root_node(), src.as_bytes());
+            let _scope = scope(t.root_node(), src.as_bytes(), "");
             assert_eq!((get(), get(), get()), (7, 7, 7));
             assert_eq!(calls.get(), 3);
         }
         // A new scope starts afresh.
-        let _scope = scope(t.root_node(), src.as_bytes());
+        let _scope = scope(t.root_node(), src.as_bytes(), "");
         get();
         assert_eq!(calls.get(), 4);
     }
