@@ -74,7 +74,7 @@ php:S1599,code_smell,blocker,yes,main,syntactic,done,php/variable-variable,,
 php:S1600,code_smell,major,yes,main,syntactic,done,php/deprecated-predefined-variable,,
 php:S1603,code_smell,major,yes,main,syntactic,done,php/php4-constructor,,
 php:S1605,code_smell,major,yes,main,syntactic,done,php/php4-parent-constructor-call,,
-php:S1607,code_smell,major,yes,test,syntactic,todo,,,
+php:S1607,code_smell,major,yes,test,syntactic,done,php/test-skipped-without-reason,,
 php:S1656,bug,major,yes,all,syntactic,done,php/self-assignment,,
 php:S1697,bug,major,yes,all,syntactic,done,php/null-dereference-in-condition,,
 php:S1751,bug,major,yes,all,syntactic,done,php/single-iteration-loop,,
@@ -130,7 +130,7 @@ php:S2092,vulnerability,minor,yes,main,syntactic,done,php/cookie-not-secure,311 
 php:S2115,vulnerability,blocker,yes,main,syntactic,done,php/empty-db-password,521,A07
 php:S2123,bug,major,yes,all,syntactic,done,php/useless-increment,,
 php:S2166,code_smell,major,yes,main,syntactic,done,php/exception-class-name,,
-php:S2187,code_smell,blocker,yes,test,syntactic,todo,,,
+php:S2187,code_smell,blocker,yes,test,syntactic,done,php/test-class-without-tests,,
 php:S2201,bug,major,yes,main,syntactic,done,php/ignored-return-value,,
 php:S2234,code_smell,major,yes,all,syntactic,done,php/swapped-arguments,,
 php:S2245,vulnerability,major,yes,main,syntactic,done,php/weak-random,326 330 338 1241,A02
@@ -140,7 +140,7 @@ php:S2277,vulnerability,critical,no,main,syntactic,deprecated,,,
 php:S2278,vulnerability,blocker,no,main,syntactic,deprecated,,,
 php:S2612,vulnerability,major,yes,main,syntactic,done,php/permissive-file-mode,266 732,A01 A04
 php:S2681,code_smell,major,yes,all,syntactic,done,php/misleading-indentation,,
-php:S2699,code_smell,blocker,yes,test,syntactic,todo,,,
+php:S2699,code_smell,blocker,yes,test,syntactic,done,php/test-without-assertion,,
 php:S2701,code_smell,critical,no,test,syntactic,todo,,,
 php:S2737,code_smell,minor,yes,main,syntactic,done,php/catch-only-rethrows,,
 php:S2755,vulnerability,blocker,yes,main,syntactic,done,php/xxe,611 827,A05
@@ -159,8 +159,8 @@ php:S3336,vulnerability,blocker,no,main,syntactic,todo,,598,A05
 php:S3337,vulnerability,blocker,no,main,syntactic,todo,,16,A05
 php:S3338,vulnerability,blocker,no,main,syntactic,deprecated,,,
 php:S3358,code_smell,major,yes,all,syntactic,done,php/nested-ternary,,
-php:S3360,code_smell,blocker,yes,main,syntactic,todo,,,
-php:S3415,code_smell,major,yes,test,syntactic,todo,,,
+php:S3360,code_smell,blocker,yes,main,syntactic,done,php/test-class-name,,
+php:S3415,code_smell,major,yes,test,syntactic,done,php/assertion-argument-order,,
 php:S3626,code_smell,minor,yes,all,syntactic,done,php/redundant-jump,,
 php:S3699,bug,major,yes,all,syntactic,done,php/void-result-used,,
 php:S3776,code_smell,critical,yes,all,syntactic,done,common/cognitive-complexity,,
@@ -183,7 +183,7 @@ php:S4790,vulnerability,critical,yes,main,syntactic,done,php/weak-hash,1240,A02
 php:S4824,bug,critical,yes,all,syntactic,done,php/foreach-reference-not-unset,,
 php:S4828,code_smell,critical,no,main,syntactic,deprecated,,,
 php:S4830,vulnerability,critical,yes,main,syntactic,done,php/tls-unverified,295,A02 A05 A07
-php:S4833,code_smell,major,yes,main,syntactic,todo,,,
+php:S4833,code_smell,major,yes,main,syntactic,done,php/include-instead-of-use,,
 php:S5042,code_smell,major,no,main,syntactic,deprecated,,,
 php:S5122,vulnerability,major,yes,main,syntactic,done,php/cors-any-origin,346 942,A05 A07
 php:S5328,vulnerability,major,yes,all,syntactic,done,php/session-id-from-input,330 340,A04 A07
@@ -196,9 +196,9 @@ php:S5632,bug,blocker,yes,all,syntactic,done,php/throw-non-throwable,,
 php:S5693,vulnerability,major,yes,all,syntactic,done,php/upload-size-unlimited,400 770,A05
 php:S5708,bug,blocker,yes,all,syntactic,done,php/catch-non-throwable,,
 php:S5713,code_smell,minor,yes,all,syntactic,done,php/redundant-multi-catch,,
-php:S5779,bug,critical,yes,test,syntactic,todo,,,
+php:S5779,bug,critical,yes,test,syntactic,done,php/assertion-in-try-catch,,
 php:S5783,bug,critical,no,test,syntactic,todo,,,
-php:S5785,code_smell,major,yes,test,syntactic,todo,,,
+php:S5785,code_smell,major,yes,test,syntactic,done,php/assert-true-comparison,,
 php:S5797,code_smell,critical,yes,all,syntactic,done,php/constant-condition,,
 php:S5808,vulnerability,major,yes,main,syntactic,done,php/voter-always-grants,285,A01
 php:S5842,bug,minor,yes,all,syntactic,done,php/regex-repeat-matches-empty,,
@@ -207,7 +207,7 @@ php:S5850,bug,major,yes,all,syntactic,done,php/regex-anchor-alternation,,
 php:S5855,bug,major,yes,all,syntactic,done,php/regex-redundant-alternative,,
 php:S5856,bug,critical,no,all,syntactic,done,php/regex-invalid,,
 php:S5857,code_smell,minor,yes,all,syntactic,done,php/regex-reluctant-instead-of-class,,
-php:S5863,bug,major,yes,test,syntactic,todo,,,
+php:S5863,bug,major,yes,test,syntactic,done,php/assertion-compares-to-self,,
 php:S5867,code_smell,minor,no,all,syntactic,done,php/regex-unicode-unaware,,
 php:S5868,bug,major,yes,all,syntactic,done,php/regex-grapheme-in-class,,
 php:S5869,code_smell,major,yes,all,syntactic,done,php/regex-duplicate-class-member,,
@@ -227,14 +227,14 @@ php:S6326,code_smell,major,yes,main,syntactic,done,php/regex-multiple-spaces,,
 php:S6328,bug,major,yes,main,syntactic,done,php/regex-replacement-groups,,
 php:S6331,code_smell,major,yes,main,syntactic,done,php/regex-empty-group,,
 php:S6339,vulnerability,major,no,all,syntactic,deprecated,,,
-php:S6341,vulnerability,major,yes,all,syntactic,todo,,79 94 95,A03 A04 A05
-php:S6343,vulnerability,major,yes,all,syntactic,todo,,1352,A05
+php:S6341,vulnerability,major,yes,all,syntactic,done,php/wordpress-file-editor,79 94 95,A03 A04 A05
+php:S6343,vulnerability,major,yes,all,syntactic,done,php/wordpress-auto-update-disabled,1352,A05
 php:S6344,code_smell,major,yes,all,syntactic,done,php/constant-redefined,,
-php:S6345,vulnerability,major,yes,all,syntactic,todo,,918,A05 A10
-php:S6346,vulnerability,major,yes,all,syntactic,todo,,16 306 400,A05 A07
-php:S6347,code_smell,major,yes,all,syntactic,todo,,,
-php:S6348,vulnerability,major,yes,all,syntactic,todo,,79,A03 A05
-php:S6349,code_smell,major,yes,all,syntactic,todo,,,
+php:S6345,vulnerability,major,yes,all,syntactic,done,php/wordpress-external-requests,918,A05 A10
+php:S6346,vulnerability,major,yes,all,syntactic,done,php/wordpress-db-repair,16 306 400,A05 A07
+php:S6347,code_smell,major,yes,all,syntactic,done,php/wordpress-late-config,,
+php:S6348,vulnerability,major,yes,all,syntactic,done,php/wordpress-unfiltered-html,79,A03 A05
+php:S6349,code_smell,major,yes,all,syntactic,done,php/wordpress-option-typo,,
 php:S6353,code_smell,minor,yes,main,syntactic,done,php/regex-concise-syntax,,
 php:S6393,bug,critical,yes,all,syntactic,done,php/regex-delimiters,,
 php:S6395,code_smell,major,yes,all,syntactic,done,php/regex-useless-group,,

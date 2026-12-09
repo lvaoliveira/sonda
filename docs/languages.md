@@ -16,7 +16,7 @@ lot, so don't expect the same depth everywhere.
 | Rust | `.rs` | 87 (96 since) | **Growing**: 38 of SonarQube's 85 covered exactly, 38 partly; since 0.4.0, all 85: 40 exactly, 45 partly |
 | C and C++ | `.c` `.h`, `.cc` `.cpp` `.cxx` `.c++` `.hpp` `.hh` `.hxx` | 32 (C), 60 (C++) | **Focused**: a smaller rule set, not compared with SonarQube's |
 | Ruby | `.rb` `.rake` `.gemspec` `.ru` | 51 (77 since) | **Focused**: new in 0.4.0; since then all of SonarQube's 42, 38 exactly and 4 partly ([ADR-0036](adr/0036-go-ruby-parity.md)) |
-| PHP | `.php` `.phtml` and older `.php3` to `.php7`, `.phps` | 47 (188 since) | **Focused**: new in 0.4.0; 13 of SonarQube's 232 covered exactly, since then 170 exactly and 1 partly ([ADR-0037](adr/0037-php-parity.md), [ADR-0038](adr/0038-php-parity-2.md), [ADR-0039](adr/0039-php-parity-3.md), [ADR-0040](adr/0040-php-parity-4.md), [ADR-0041](adr/0041-php-parity-5.md)) |
+| PHP | `.php` `.phtml` and older `.php3` to `.php7`, `.phps` | 47 (204 since) | **Focused**: new in 0.4.0; 13 of SonarQube's 232 covered exactly, since then 186 exactly and 1 partly ([ADR-0037](adr/0037-php-parity.md), [ADR-0038](adr/0038-php-parity-2.md), [ADR-0039](adr/0039-php-parity-3.md), [ADR-0040](adr/0040-php-parity-4.md), [ADR-0041](adr/0041-php-parity-5.md), [ADR-0042](adr/0042-php-parity-6.md)) |
 | Go | `.go` | 41 (64 since) | **Focused**: new in 0.4.0; since then all of SonarQube's 36, 32 exactly and 4 partly ([ADR-0036](adr/0036-go-ruby-parity.md)) |
 
 - **Rules** counts include the dozen `common/*` rules (complexity, length,
