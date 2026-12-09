@@ -91,6 +91,9 @@ mod php_liveness;
 mod php_parity;
 mod php_parity2;
 mod php_parity3;
+pub(crate) mod php_project;
+#[cfg(test)]
+mod php_project_probes;
 mod php_regex;
 mod php_security;
 #[cfg(test)]
@@ -416,6 +419,7 @@ static MODULES: &[(&[Rule], &[&str])] = &[
     (php_regex::RULES, php_regex::OFF_BY_DEFAULT),
     (php_hotspots::RULES, &[]),
     (php_wordpress::RULES, &[]),
+    (php_project::CATALOG, &[]),
     (ruby::RULES, ruby::OFF_BY_DEFAULT),
     (slang::RULES, slang::OFF_BY_DEFAULT),
     (ruby_security::RULES, &[]),
