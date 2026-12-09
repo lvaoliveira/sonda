@@ -95,6 +95,7 @@ mod php_regex;
 mod php_security;
 #[cfg(test)]
 mod php_security_probes;
+pub(super) mod php_wordpress;
 mod py;
 mod py_cdk;
 mod py_extra;
@@ -414,6 +415,7 @@ static MODULES: &[(&[Rule], &[&str])] = &[
     (php_parity3::RULES, &[]),
     (php_regex::RULES, php_regex::OFF_BY_DEFAULT),
     (php_hotspots::RULES, &[]),
+    (php_wordpress::RULES, &[]),
     (ruby::RULES, ruby::OFF_BY_DEFAULT),
     (slang::RULES, slang::OFF_BY_DEFAULT),
     (ruby_security::RULES, &[]),

@@ -508,6 +508,10 @@ mod tests {
             let test_code = crate::analysis::TEST_CODE_RULES.contains(&r.id);
             let (bad_path, good_path) = if test_code {
                 ("src/test/java/BadTest.java", "src/test/java/GoodTest.java")
+            } else if r.id.starts_with("php/wordpress-") {
+                // WordPress's rules read only its configuration file.
+                let config = catalog::php_wordpress::CONFIG_FILE;
+                (config, config)
             } else {
                 ("bad", "good")
             };
