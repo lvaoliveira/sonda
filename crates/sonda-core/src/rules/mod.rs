@@ -75,6 +75,10 @@ pub(crate) enum Filter {
     /// `Find`, for every node the function returns: a rule that captures a
     /// container and reports each offending child (each field of a class).
     FindAll(for<'t> fn(Node<'t>, &[u8]) -> Vec<Node<'t>>),
+    /// `FindAll`, at byte ranges of the file instead of nodes: for a rule
+    /// that reports parts of a token, such as the elements of a regular
+    /// expression in a string literal.
+    FindRanges(fn(Node, &[u8]) -> Vec<std::ops::Range<usize>>),
 }
 
 /// A `Filter::FindSaying`: the node to report, and its message.
