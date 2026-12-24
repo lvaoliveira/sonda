@@ -134,3 +134,5 @@ is related. PHP has 188 rules.
   project, as for the hierarchy rules of ADR-0039.
 - What remains of PHP's default profile is mostly PHPUnit and WordPress
   rules, and rules about other files' classes.
+- The sixth batch, the PHPUnit and WordPress rules, is
+  [ADR-0042](0042-php-parity-6.md).

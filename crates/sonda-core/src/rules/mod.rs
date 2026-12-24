@@ -16,6 +16,7 @@ pub(crate) use catalog::in_csharp_test_project;
 pub(crate) use catalog::java_line_looks_like_code;
 pub(crate) use catalog::java_project;
 pub(crate) use catalog::js_index;
+pub(crate) use catalog::php_project;
 pub use owasp::{Edition, Owasp};
 
 pub(crate) const COGNITIVE_COMPLEXITY: &str = "common/cognitive-complexity";
@@ -508,6 +509,10 @@ mod tests {
             let test_code = crate::analysis::TEST_CODE_RULES.contains(&r.id);
             let (bad_path, good_path) = if test_code {
                 ("src/test/java/BadTest.java", "src/test/java/GoodTest.java")
+            } else if r.id.starts_with("php/wordpress-") {
+                // WordPress's rules read only its configuration file.
+                let config = catalog::php_wordpress::CONFIG_FILE;
+                (config, config)
             } else {
                 ("bad", "good")
             };
@@ -525,6 +530,7 @@ mod tests {
             crate::analysis::cs_project_rules(std::slice::from_mut(&mut bad), &rules);
             crate::analysis::java_project_rules(std::slice::from_mut(&mut bad), &rules);
             crate::analysis::cpp_project_rules(std::slice::from_mut(&mut bad), &rules);
+            crate::analysis::php_project_rules(std::slice::from_mut(&mut bad), &rules);
             assert!(
                 bad.issues.iter().any(|i| i.rule == r.id),
                 "{} did not flag its bad example:\n{}\nissues: {:?}",
@@ -545,6 +551,7 @@ mod tests {
             crate::analysis::cs_project_rules(std::slice::from_mut(&mut good), &rules);
             crate::analysis::java_project_rules(std::slice::from_mut(&mut good), &rules);
             crate::analysis::cpp_project_rules(std::slice::from_mut(&mut good), &rules);
+            crate::analysis::php_project_rules(std::slice::from_mut(&mut good), &rules);
             assert!(
                 !good.issues.iter().any(|i| i.rule == r.id),
                 "{} flagged its good example:\n{}",
