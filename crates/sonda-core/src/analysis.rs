@@ -851,6 +851,9 @@ const JAVA_SUPPRESSED_LINES: &str = "java-suppressed-lines";
 /// The fact listing a C++ file's lines with a suppression comment.
 const CPP_SUPPRESSED_LINES: &str = "cpp-suppressed-lines";
 
+/// The fact listing a PHP file's lines with a suppression comment.
+const PHP_SUPPRESSED_LINES: &str = "php-suppressed-lines";
+
 /// The facts the project-level C++ rules need from this file: the classes
 /// it defines (ADR-0020), and its lines with a suppression comment.
 fn cpp_facts(ctx: &Ctx, root: Node, deadline: Instant, rules: &RuleSet) -> Vec<(String, String)> {
@@ -880,6 +883,12 @@ fn php_facts(ctx: &Ctx, root: Node) -> Vec<(String, String)> {
     let classes = crate::semantic::php_taint::classes(root, ctx.src.as_bytes());
     if !classes.is_empty() {
         push_json_fact(&mut facts, crate::semantic::php_taint::FACT, &classes);
+    }
+    // What the project-level rules need: the file's classes, includes,
+    // and what the PHPUnit rules would report (ADR-0042).
+    if let Some(project) = rules::php_project::facts(root, ctx.src.as_bytes()) {
+        push_json_fact(&mut facts, rules::php_project::FACT, &project);
+        facts.extend(suppressed_lines(ctx.src, PHP_SUPPRESSED_LINES));
     }
     facts
 }
@@ -926,6 +935,33 @@ pub(crate) fn cpp_project_rules(files: &mut [FileAnalysis], rules: &RuleSet) {
     }
     let found = rules::cpp_project::run(files.iter().map(|f| f.facts.as_slice()), &active);
     push_project_findings(files, rules, found, CPP_SUPPRESSED_LINES);
+}
+
+/// PHP rules that need other files' classes (ADR-0042): PHPUnit's, which
+/// apply to the classes extending its `TestCase` through the project's, and
+/// includes of a file that declares a class.
+pub(crate) fn php_project_rules(files: &mut [FileAnalysis], rules: &RuleSet) {
+    let active: Vec<&str> = rules::php_project::RULES
+        .iter()
+        .copied()
+        .filter(|r| rules.get(r).is_some())
+        .collect();
+    if active.is_empty() {
+        return;
+    }
+    let found = rules::php_project::run(
+        files.iter().filter(|f| f.lang == Lang::Php).map(|f| {
+            let facts = f
+                .facts
+                .iter()
+                .find(|(k, _)| k == rules::php_project::FACT)
+                .and_then(|(_, json)| serde_json::from_str(json).ok());
+            (f.path.as_str(), facts)
+        }),
+        &active,
+        is_test_file,
+    );
+    push_project_findings(files, rules, found, PHP_SUPPRESSED_LINES);
 }
 
 /// Java rules that need other files' declarations (ADR-0020): overrides,

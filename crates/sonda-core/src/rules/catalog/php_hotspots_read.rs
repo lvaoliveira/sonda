@@ -328,7 +328,7 @@ pub(super) fn concatenated<'t>(n: Node<'t>, src: &[u8]) -> Vec<Node<'t>> {
 /// The file's namespace and its `use` imports of classes (alias to name,
 /// in lower case).
 pub(super) struct Names {
-    namespace: Option<String>,
+    pub(super) namespace: Option<String>,
     imports: HashMap<String, String>,
 }
 
